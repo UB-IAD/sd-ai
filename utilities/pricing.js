@@ -139,12 +139,28 @@ export const anthropic = {
 // separate and much higher rate than text output. Absent for a text-only model,
 // where it costs nothing because no image tokens are ever reported.
 export const gemini = {
-  // Introductory pricing through 2026-11-30. On 2026-12-01 it doubles to
-  // 4.00 / 0.20 / 20.00 — update this entry then.
+  // Gemini 4 bills one flat rate at every prompt size, with no tiers. Carbon and
+  // Argon ended their introductory half-price on 2026-11-30; the rates below are
+  // the standard ones from 2026-12-01.
+  'gemini-4-carbon': {
+    inputTokens: 4.00,
+    cachedTokens: 0.20,
+    outputTokens: 20.00,
+  },
   'gemini-4-argon': {
-    inputTokens: 2.00,
-    cachedTokens: 0.10,
-    outputTokens: 10.00,
+    inputTokens: 4.00,
+    cachedTokens: 0.20,
+    outputTokens: 20.00,
+  },
+  'gemini-4-neon': {
+    inputTokens: 3.00,
+    cachedTokens: 0.15,
+    outputTokens: 15.00,
+  },
+  'gemini-4-hydrogen': {
+    inputTokens: 1.50,
+    cachedTokens: 0.075,
+    outputTokens: 7.50,
   },
   'gemini-3.1-pro-preview': [
     { maxInputTokens: 200000, inputTokens: 2.00, cachedTokens: 0.20, outputTokens: 12.00 },

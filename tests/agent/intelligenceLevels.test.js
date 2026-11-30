@@ -40,9 +40,9 @@ const MAXIMUM_MODEL = config.agentIntelligence.providers.anthropic
 const LEGACY = {
   anthropicModel: 'claude-sonnet-5-5',
   anthropicThinking: { type: 'adaptive' },
-  geminiModel: 'gemini-3.8-flash',
-  geminiToolBuildNormal: 'gemini-3.8-flash low',
-  geminiToolBuildHard: 'gemini-3.8-flash high'
+  geminiModel: 'gemini-4-hydrogen',
+  geminiToolBuildNormal: 'gemini-4-hydrogen low',
+  geminiToolBuildHard: 'gemini-4-hydrogen high'
 };
 
 describe('intelligence ladder — resolution', () => {
@@ -508,7 +508,7 @@ describe('intelligence ladder — provider request shapes', () => {
     await orc.startConversationGeminiManual('hi');
 
     const req = generateContent.mock.calls[0][0];
-    expect(req.model).toBe('gemini-3.1-pro-preview');
+    expect(req.model).toBe('gemini-4-carbon');
     expect('thinkingConfig' in req.config).toBe(false);
   });
 
@@ -672,30 +672,28 @@ describe('intelligence ladder — changing level mid-conversation', () => {
     expect(orc.agentProfile).toEqual({ provider: 'anthropic', intelligence: 'standard' });
   });
 
-  it('drops the Gemini context cache when the model changes', async () => {
+  it('creates no explicit Gemini cache on any Gemini 4 rung', async () => {
+    // Gemini 4 supports implicit caching only, so caches.create would fail every call.
     orc = makeOrc('google', 'standard');
-    const cachesDelete = jest.fn().mockResolvedValue(undefined);
     const cachesCreate = jest.fn().mockResolvedValue({ name: 'cachedContents/abc' });
-    orc.gemini = {
-      models: {
-        generateContent: jest.fn().mockResolvedValue({
-          candidates: [{ content: { parts: [{ text: 'done' }] } }],
-          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 }
-        })
-      },
-      caches: { create: cachesCreate, delete: cachesDelete }
-    };
+    const generateContent = jest.fn().mockResolvedValue({
+      candidates: [{ content: { parts: [{ text: 'done' }] } }],
+      usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 }
+    });
+    orc.gemini = { models: { generateContent }, caches: { create: cachesCreate, delete: jest.fn() } };
 
-    await orc.startConversationGeminiManual('first');
-    expect(cachesCreate).toHaveBeenCalledTimes(1);
-    expect(cachesCreate.mock.calls[0][0].model).toBe('gemini-3.8-flash');
+    for (const level of ['standard', 'high', 'maximum']) {
+      orc.setIntelligence(level);
+      await orc.startConversationGeminiManual(level);
+    }
 
-    orc.setIntelligence('maximum');
-    await orc.startConversationGeminiManual('second');
-
-    // Rebuilt rather than reused: a cache is bound to the model that created it.
-    expect(cachesCreate).toHaveBeenCalledTimes(2);
-    expect(cachesCreate.mock.calls[1][0].model).toBe('gemini-3.1-pro-preview');
+    expect(cachesCreate).not.toHaveBeenCalled();
+    const sent = generateContent.mock.calls.map(([req]) => req);
+    expect(sent.map(r => r.model)).toEqual(['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon']);
+    for (const req of sent) {
+      expect('cachedContent' in req.config).toBe(false);
+      expect(req.config.systemInstruction).toBeDefined();
+    }
   });
 
   it('ignores the change for a provider that does not use levels', () => {

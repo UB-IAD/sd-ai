@@ -2506,6 +2506,13 @@ ${lines.join('\n')}`);
    * @param geminiThinking the caller's pinned thinkingConfig, or undefined to send none.
    */
   async #getGeminiManualConfig(systemPrompt, toolDeclarations, geminiModel, geminiThinking) {
+    // Gemini 4 models support only implicit caching: Google rejects caches.create for
+    // them and applies its own prefix caching automatically. Trying anyway would cost
+    // a failed API call and a warning on every iteration, so send them uncached.
+    if (geminiModel.startsWith('gemini-4')) {
+      return this.#geminiManualUncachedConfig(systemPrompt, toolDeclarations, geminiThinking);
+    }
+
     // A cache is created against a specific model, so the model belongs in the key.
     // setIntelligence() also clears the cache explicitly, but keying on the model means
     // any future path that changes it can't silently reuse a cache built for another.
@@ -2561,15 +2568,19 @@ ${lines.join('\n')}`);
       };
     } catch (e) {
       logger.warn('[gemini-cache] failed to create cache, falling back to uncached:', e.message);
-      const cfg = {
-        systemInstruction: systemPrompt,
-        ...(geminiThinking ? { thinkingConfig: geminiThinking } : {})
-      };
-      if (toolDeclarations.length > 0) {
-        cfg.tools = [{ functionDeclarations: toolDeclarations }];
-      }
-      return cfg;
+      return this.#geminiManualUncachedConfig(systemPrompt, toolDeclarations, geminiThinking);
     }
+  }
+
+  #geminiManualUncachedConfig(systemPrompt, toolDeclarations, geminiThinking) {
+    const cfg = {
+      systemInstruction: systemPrompt,
+      ...(geminiThinking ? { thinkingConfig: geminiThinking } : {})
+    };
+    if (toolDeclarations.length > 0) {
+      cfg.tools = [{ functionDeclarations: toolDeclarations }];
+    }
+    return cfg;
   }
 
   // ─── OpenRouter pathways ────────────────────────────────────────────────────

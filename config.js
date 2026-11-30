@@ -23,8 +23,8 @@ const config = {
     /*
     * Defaults for the engines that use LLMWrapper and the agent tools that use those engines
     */
-    "buildDefaultModel": 'gemini-3.8-flash', //LLMWrapper underlyingModel default for building model tools
-    "nonBuildDefaultModel": 'gemini-3.8-flash', //LLMWrapper underlyingModel default for non-building model tools
+    "buildDefaultModel": 'gemini-4-hydrogen', //LLMWrapper underlyingModel default for building model tools
+    "nonBuildDefaultModel": 'gemini-4-hydrogen', //LLMWrapper underlyingModel default for non-building model tools
     "evalModel": "gemini-3.8-flash", //LLMWrapper underlyingModel default used for judging LLM repsonses during eval runs
 
     /*
@@ -40,24 +40,20 @@ const config = {
         {label: "GPT-6 Astra", value: 'gpt-6-astra'},
         {label: "GPT-6.1 Sol", value: 'gpt-6.1-sol'},
         {label: "GPT-6 Luna", value: 'gpt-6-luna'},
+        {label: "Gemini 4 Carbon", value: 'gemini-4-carbon'},
         {label: "Gemini 4 Argon", value: 'gemini-4-argon'},
-        {label: "Gemini 4 Argon high", value: 'gemini-4-argon high'},
-        {label: "Gemini 4 Argon medium", value: 'gemini-4-argon medium'},
-        {label: "Gemini 4 Argon low", value: 'gemini-4-argon low'},
+        {label: "Gemini 4 Neon", value: 'gemini-4-neon'},
+        {label: "Gemini 4 Hydrogen", value: 'gemini-4-hydrogen'},
         {label: "Gemini 3.1-pro-preview", value: 'gemini-3.1-pro-preview'},
         {label: "Gemini 3.8-flash", value: 'gemini-3.8-flash'},
-        {label: "Gemini 3.8-flash high", value: 'gemini-3.8-flash high'},
-        {label: "Gemini 3.8-flash medium", value: 'gemini-3.8-flash medium'},
-        {label: "Gemini 3.8-flash low", value: 'gemini-3.8-flash low'},
-        {label: "Gemini 3.7-flash", value: 'gemini-3.7-flash'},
         {label: "Claude Fable 5.2", value: 'claude-fable-5-2'},
         {label: "Claude Fable 5.1", value: 'claude-fable-5-1'},
         {label: "Claude Opus 5.5", value: 'claude-opus-5-5'},
         {label: "Claude Sonnet 5.5", value: 'claude-sonnet-5-5'},
         {label: "Claude Haiku 5.5", value: 'claude-haiku-5-5'},
-        {label: "Qwen3.8 Max", value: 'qwen/qwen3.8-max'},
+        {label: "Qwen4 Max", value: 'qwen/qwen4-max'},
         {label: "Qwen3.7 Plus", value: 'qwen/qwen3.7-plus'},
-        {label: "Deepseek v4 Pro", value: 'deepseek/deepseek-v4-pro'},
+        {label: "Deepseek v4 Pro 0813", value: 'deepseek/deepseek-v4-pro-0813'},
         {label: "Deepseek v4.1 Flash", value: 'deepseek/deepseek-v4.1-flash'},
         // Native DeepSeek API models (routed directly to DEEPSEEK_API_KEY, not OpenRouter)
         /*{label: "Deepseek v4 Pro (API)", value: 'deepseek-v4-pro'},
@@ -102,8 +98,8 @@ const config = {
         },
         google: {
             displayName: 'Gemini',
-            model: 'gemini-3.8-flash',
-            summaryModel: 'gemini-3.5-flash-lite'
+            model: 'gemini-4-hydrogen',
+            summaryModel: 'gemini-3.5-flash-lite' // no Gemini 4 lite model exists yet
         }/*,
         openai: {
             displayName: 'ChatGPT',
@@ -129,12 +125,12 @@ const config = {
     "openRouterAgentProviders": {
         qwen: {
             displayName: 'Qwen',
-            model: 'qwen/qwen3.8-max',
-            summaryModel: 'qwen/qwen3.8-max'
+            model: 'qwen/qwen4-max',
+            summaryModel: 'qwen/qwen4-max'
         },
         deepseek: {
             displayName: 'Deepseek',
-            model: 'deepseek/deepseek-v4-pro',
+            model: 'deepseek/deepseek-v4-pro-0813',
             summaryModel: 'deepseek/deepseek-v4.1-flash'
         },
         moonshotai: {
@@ -199,23 +195,20 @@ const config = {
                   description: 'The most capable model available. Use it for the hardest problems.',
                   model: 'claude-fable-5-2' }
             ],
+            // Gemini 4 on every rung. Each rung changes model, so relativeCost is
+            // derived from pricing.js (Neon ~2x Hydrogen, Carbon ~2.5x). Argon is left
+            // out: it costs the same as Carbon and is the less capable of the two.
             google: [
                 { id: 'standard', label: 'Standard',
                   description: 'Balanced quality and cost. Recommended for most work.',
-                  model: 'gemini-3.8-flash', effort: ThinkingLevel.MEDIUM },
-                // Same model as `standard`, so the price-derived multiplier would be
-                // 1.0 — but it thinks longer and therefore bills more tokens. State the
-                // cost explicitly; an effort-only step is exactly what derivation misses.
+                  model: 'gemini-4-hydrogen', effort: ThinkingLevel.MEDIUM },
                 { id: 'high', label: 'High',
-                  description: 'The same model thinking harder before it answers.',
-                  model: 'gemini-3.8-flash', effort: ThinkingLevel.HIGH, relativeCost: 1.5 },
-                // No effort: let the pro model pick its own thinking level.
-                // Priced-derived would be ~1.65x on the pro model's first input tier,
-                // which both collides with `high` above and ignores that it thinks more
-                // and bills the higher tier on long conversations. State it explicitly.
+                  description: 'A more capable model with deeper reasoning.',
+                  model: 'gemini-4-neon', effort: ThinkingLevel.HIGH },
+                // No effort: let the model pick its own thinking level.
                 { id: 'maximum', label: 'Maximum',
                   description: 'The most capable model available. Use it for the hardest problems.',
-                  model: 'gemini-3.1-pro-preview', relativeCost: 2.5 }
+                  model: 'gemini-4-carbon' }
             ],
             // nativeAgentProviders.openai is commented out today; this ladder is here
             // so re-enabling that provider is a one-line change rather than two. It is
@@ -259,16 +252,16 @@ const config = {
     "agentToolModels": {
         default: {
             standard: {
-                build:    { normal: 'gemini-3.8-flash low', hard: 'gemini-3.8-flash high' },
-                nonBuild: { normal: 'gemini-3.8-flash low', hard: 'gemini-3.8-flash high' }
+                build:    { normal: 'gemini-4-hydrogen low', hard: 'gemini-4-hydrogen high' },
+                nonBuild: { normal: 'gemini-4-hydrogen low', hard: 'gemini-4-hydrogen high' }
             },
             high: {
-                build:    { normal: 'gemini-3.8-flash high', hard: 'gemini-3.1-pro-preview high' },
-                nonBuild: { normal: 'gemini-3.8-flash high', hard: 'gemini-3.8-flash high' }
+                build:    { normal: 'gemini-4-hydrogen high', hard: 'gemini-4-carbon high' },
+                nonBuild: { normal: 'gemini-4-hydrogen high', hard: 'gemini-4-hydrogen high' }
             },
             maximum: {
-                build:    { normal: 'gemini-3.1-pro-preview high', hard: 'gemini-3.1-pro-preview high' },
-                nonBuild: { normal: 'gemini-3.1-pro-preview high', hard: 'gemini-3.1-pro-preview high' }
+                build:    { normal: 'gemini-4-carbon high', hard: 'gemini-4-carbon high' },
+                nonBuild: { normal: 'gemini-4-carbon high', hard: 'gemini-4-carbon high' }
             }
         }
     },
