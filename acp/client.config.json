@@ -101,6 +101,129 @@
         "major": 24,
         "dist": "https://nodejs.org/dist/"
       }
+    },
+    "uv": {
+      "displayName": "uv",
+      "version": "0.13.4",
+      "archives": {
+        "darwin-aarch64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-aarch64-apple-darwin.tar.gz",
+          "sha256": "e0b1d4743ce64c55d9f0f4a444afa6b81125680070ee04e853fcd0f6c1ebf8f1",
+          "bin": ""
+        },
+        "darwin-x86_64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-x86_64-apple-darwin.tar.gz",
+          "sha256": "7be2dcd316122f4b3e5a0a7889f6248266c14425374e105ff7dc9779184603a6",
+          "bin": ""
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-x86_64-pc-windows-msvc.zip",
+          "sha256": "ccec7508a07d9933d7cb1261880633efcf1f30d6e6eddab21823f1dae6f23225",
+          "bin": ""
+        },
+        "windows-aarch64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-aarch64-pc-windows-msvc.zip",
+          "sha256": "c4bc5a9534b2bb6a12fe29ea748445e1a6f9cb7bb275211c4fb74c52ecf317a5",
+          "bin": ""
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "2b428396f12572d4429cf210ca234dd599a33b3af0958a4d5ed569d63e3f344f",
+          "bin": ""
+        },
+        "linux-aarch64": {
+          "url": "https://github.com/astral-sh/uv/releases/download/0.13.4/uv-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "1ae72b4718729e2ccc4f1ae2c6d1e531ca8467800e0546e9130b3886023a60ab",
+          "bin": ""
+        }
+      }
+    },
+    "rig": {
+      "displayName": "rig",
+      "version": "0.11.0",
+      "archives": {
+        "darwin-aarch64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-macos-arm64-0.11.0.tar.gz",
+          "sha256": "abf557e9ed51a4f64b6584fee3451fcad2b4d2d091a1ae46dc19cbe10ac6d8b0",
+          "bin": "bin"
+        },
+        "darwin-x86_64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-macos-x86_64-0.11.0.tar.gz",
+          "sha256": "e6683110d04eb88ecf57a0c8862a6806b9ec367e23fff57b16e55e383ad57822",
+          "bin": "bin"
+        },
+        "windows-x86_64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-windows-x86_64-0.11.0.zip",
+          "sha256": "81218ebc88d24f100686106542ac487fa9b2755f905539b450e0eb87a5364f9d",
+          "bin": "bin"
+        },
+        "windows-aarch64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-windows-arm64-0.11.0.zip",
+          "sha256": "39dcf76cb8b6d4973ef6cec4dde63fea2e33c1b9c48762a315da9a4091691baa",
+          "bin": "bin"
+        },
+        "linux-x86_64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-linux-x86_64-0.11.0.tar.gz",
+          "sha256": "27e063df84b6dadb325fa96d13951676b44b69103bb4237b061518fbf564fcf1",
+          "bin": "bin"
+        },
+        "linux-aarch64": {
+          "url": "https://github.com/r-lib/rig/releases/download/v0.11.0/rig-linux-aarch64-0.11.0.tar.gz",
+          "sha256": "bb0e74fd5a8c0b7138b417fd71b0ed166bf144f9b713888ef3bdc08b2f1396f6",
+          "bin": "bin"
+        }
+      }
+    },
+    "mingit": {
+      "displayName": "MinGit",
+      "version": "2.56.0",
+      "archives": {
+        "windows-x86_64": {
+          "url": "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-64-bit.zip",
+          "sha256": "da35e72aa21c005a5a0d298cfbae110bc1609a815730ea0dde84b01a1b3cd3be",
+          "bin": "cmd"
+        },
+        "windows-aarch64": {
+          "url": "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-arm64.zip",
+          "sha256": "38b33dc6024026e3315cf88ab2cfea65205bbd7bb3a8e824bd21c8ad4fe609a7",
+          "bin": "cmd"
+        }
+      }
+    }
+  },
+  "_hostRuntimesComment": "hostRuntimes: programs a client checks the user's computer for and offers to install when a workspace needs them. Each is installed into the client's own folder, never system-wide and without administrator rights, from the runtimes above: uv (uv's archive), python (uv, then 'uv python install' of pythonVersion), r (rig, then 'rig add release' in rig's user mode), node (the node runtime agents use), git (MinGit; Windows only -- clients use xcode-select on macOS and the distro's package manager on Linux). detect: the program names a client looks for to tell whether it is installed already (command, the one the install provides, when absent).",
+  "hostRuntimes": {
+    "uv": {
+      "displayName": "uv",
+      "command": "uv"
+    },
+    "python": {
+      "displayName": "Python",
+      "command": "python3",
+      "commandByPlatform": {
+        "windows": "python"
+      },
+      "detect": [
+        "python3",
+        "python"
+      ],
+      "pythonVersion": "3.13"
+    },
+    "r": {
+      "displayName": "R",
+      "command": "R",
+      "detect": [
+        "R",
+        "Rscript"
+      ]
+    },
+    "node": {
+      "displayName": "Node.js",
+      "command": "node"
+    },
+    "git": {
+      "displayName": "git",
+      "command": "git"
     }
   },
   "agentOverrides": {
@@ -300,5 +423,6 @@
     }
   },
   "flags": {},
+  "_clientServicesComment": "agentOverrides.<id>.clientServices: {\"fs\": false} and/or {\"terminal\": false} keeps a client that offers the agent its own file access and terminals (ACP fs/* and terminal/*) from offering them to that agent. Absent means on. None is switched off.",
   "_configDefaultsComment": "agentOverrides.<id>.configDefaults: the mode (or other option) a main assistant starts in when the user has not chosen one in the client: Claude auto and Codex agent (each decides what is safe to run without asking), Copilot autopilot (runs commands without asking), Antigravity auto_edit (edits without asking; still asks before commands -- its only mode that does not ask is yolo, which approves everything). Clients older than per-agent defaults ignore it and keep asking."
 }

@@ -1,7 +1,8 @@
 import {
-  loadEngineBriefs, buildManifest, buildAgents, parsePersona, loadPersonas, loadRegistrySnapshot, loadClientConfig, serializeManifest,
+  loadEngineBriefs, buildManifest, buildAgents, normalizeClientServices, parsePersona, loadPersonas, loadRegistrySnapshot, loadClientConfig, serializeManifest,
   validCommand, validArgs, buildCompatibility, protocolFor, PROTOCOL, BUILDERS, displayName, stripVersion, binFromPackageJson,
   binaryCommand, launchByPlatform, installFor, runtimeStep, validPinnedPackage, archiveStep, npmStep, checkInstall, validTemplate, hashMissingArchives, hashArchive, forgetArchiveHashes, learnedArchiveHash, resolveExtraPackages, versionForRange, resolveNodeRuntime, resolveInstalls,
+  buildHostRuntimes, uvPythonStep, rigStep,
 } from '../../acp/buildManifest.js';
 
 describe('ACP manifest', () => {
@@ -67,6 +68,24 @@ describe('ACP manifest', () => {
     expect(claude.executableEnv).toEqual({ CLAUDE_CODE_EXECUTABLE: 'claude' });
     expect(agents.find(a => a.id === 'gemini').args).toEqual(['--acp']);
     expect(agents.find(a => a.id === 'bin')).toMatchObject({ command: 'bin-acp', displayName: 'Bin' });
+  });
+
+  test('clientServices switches off a client\'s fs or terminal for one agent, and nothing else', () => {
+    const registry = [
+      { id: 'a', name: 'A', distribution: { npx: { package: 'a-acp' } }, _npmBin: 'a-acp' },
+      { id: 'b', name: 'B', distribution: { npx: { package: 'b-acp' } }, _npmBin: 'b-acp' },
+      { id: 'c', name: 'C', distribution: { npx: { package: 'c-acp' } }, _npmBin: 'c-acp' },
+    ];
+    const { agents } = buildAgents(registry, {
+      a: { clientServices: { fs: true, terminal: false } },
+      b: { clientServices: { fs: 'no', terminal: 0 } },
+      c: { clientServices: ['fs'] },
+    });
+    expect(agents.find(x => x.id === 'a').clientServices).toEqual({ terminal: false });
+    expect(agents.find(x => x.id === 'b')).not.toHaveProperty('clientServices');
+    expect(agents.find(x => x.id === 'c')).not.toHaveProperty('clientServices');
+    expect(normalizeClientServices({ fs: false, terminal: false, extra: false })).toEqual({ fs: false, terminal: false });
+    expect(normalizeClientServices(undefined)).toBeNull();
   });
 
   test('a binary agent launched differently on a platform says so in commandByPlatform / argsByPlatform', () => {
@@ -289,6 +308,42 @@ describe('ACP manifest', () => {
     const agy = manifest.agents.find(a => a.id === 'antigravity-acp').install;
     expect(agy.steps.map(s => s.kind)).toEqual(['download']);
     expect(Object.keys(agy.steps[0].archives).sort()).toEqual(all);
+  });
+
+  test('host runtimes: what a client checks for, and installs privately in generic steps', () => {
+    const config = loadClientConfig();
+    const runtimes = buildHostRuntimes(config.hostRuntimes, config.runtimes);
+    const byId = Object.fromEntries(runtimes.map(r => [r.id, r]));
+    expect(Object.keys(byId).sort()).toEqual(['git', 'node', 'python', 'r', 'uv']);
+    for (const runtime of runtimes) {
+      expect(runtime.install.steps.every(s => s.kind === 'download' || s.kind === 'run')).toBe(true);
+      expect(runtime.detect.length).toBeGreaterThan(0);
+    }
+    // Python: uv's archive into a shared runtime, then uv installs one minor version into the install.
+    expect(byId.python.install.steps.map(s => s.kind)).toEqual(['download', 'run']);
+    expect(byId.python.install.steps[0]).toMatchObject({ into: 'runtime', name: 'uv' });
+    expect(byId.python.install.steps[1].args).toEqual(['python', 'install', config.hostRuntimes.python.pythonVersion, '--default', '--no-registry']);
+    expect(byId.python.commandByPlatform).toEqual({ windows: 'python' });
+    // R: rig in user mode -- never an administrator's install.
+    expect(byId.r.install.steps[1].args).toContain('--user');
+    expect(byId.r.detect).toEqual(['R', 'Rscript']);
+    // git: MinGit, which exists for Windows only.
+    expect(Object.keys(byId.git.install.steps[0].archives).every(t => t.startsWith('windows-'))).toBe(true);
+    expect(byId.git.install.steps[0].archives['windows-x86_64'].bin).toBe('cmd');
+    // Node is the very runtime the agents' installs use.
+    expect(byId.node.install.steps[0]).toEqual(runtimeStep('node', config.runtimes.node));
+  });
+
+  test('host runtimes are checked as clients check them, or the build fails', () => {
+    const { runtimes } = loadClientConfig();
+    expect(() => buildHostRuntimes({ ruby: { command: 'ruby' } }, runtimes)).toThrow(/no way to install/);
+    expect(() => buildHostRuntimes({ uv: { command: 'uv; rm' } }, runtimes)).toThrow(/bare executable/);
+    expect(() => buildHostRuntimes({ python: { command: 'python3', detect: ['../python'] , pythonVersion: '3.13' } }, runtimes)).toThrow();
+    expect(() => buildHostRuntimes({ python: { command: 'python3' } }, runtimes)).toThrow(/pythonVersion/);
+    expect(() => buildHostRuntimes({ uv: { command: 'uv' } }, {})).toThrow();
+    expect(() => uvPythonStep('3')).toThrow();
+    expect(checkInstall({ steps: [uvPythonStep('3.13'), rigStep()] }, 't').steps).toHaveLength(2);
+    expect(buildHostRuntimes(undefined, runtimes)).toEqual([]);
   });
 
   test('helpers', () => {

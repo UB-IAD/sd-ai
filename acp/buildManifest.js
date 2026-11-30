@@ -572,9 +572,98 @@ export function buildAgents(registry, overrides = {}, enabledAgents = undefined,
       skipped.push(agent.id);
       continue;
     }
+    const clientServices = normalizeClientServices(entry.clientServices);
+    if (clientServices) entry.clientServices = clientServices;
+    else delete entry.clientServices;
     agents.push(entry);
   }
   return { agents, skipped, notInstallable };
+}
+
+/**
+ * agentOverrides.<id>.clientServices: whether a client that can offer the agent its own file access
+ * and terminals (ACP fs/* and terminal/*) may offer them to this agent --
+ * { "fs": false } or { "terminal": false } turns that off for an agent that handles them badly. Only
+ * booleans are passed on, and only switches that are off: clients treat anything absent as on, so
+ * an override that turns nothing off is left out of the manifest.
+ */
+export function normalizeClientServices(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out = {};
+  for (const key of ['fs', 'terminal']) {
+    if (value[key] === false) out[key] = false;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Python into the install, by the uv runtime: `uv python install` of one minor version, its
+ * executables (python, python3, python3.x) in {agent}/bin. None of the user's uv configuration
+ * applies (their cache, index or Python folders), and nothing is registered with Windows.
+ */
+export function uvPythonStep(version) {
+  if (typeof version !== 'string' || !/^\d+\.\d+$/.test(version))
+    throw new Error('hostRuntimes.python: needs a "pythonVersion" such as "3.13"');
+  return {
+    kind: 'run', label: `Python ${version} (from github.com/astral-sh/python-build-standalone)`,
+    program: '{runtime:uv}/uv', args: ['python', 'install', version, '--default', '--no-registry'],
+    env: { UV_PYTHON_INSTALL_DIR: '{agent}/python', UV_PYTHON_BIN_DIR: '{agent}/bin', UV_CACHE_DIR: '{temp}/uv-cache', UV_NO_CONFIG: '1' },
+    clearEnv: ['UV_*', 'PYTHONHOME', 'PYTHONPATH'],
+    path: ['{agent}/bin'],
+    byPlatform: { windows: { program: '{runtime:uv}/uv.exe' } },
+  };
+}
+
+/**
+ * R into the install, by the rig runtime in its user mode, which needs no administrator rights: R in
+ * {agent}/<version>, with R and Rscript linked in {agent}. rig's own records (and the pak it would
+ * add) stay in {temp}, so nothing is written to the user's home.
+ */
+export function rigStep() {
+  return {
+    kind: 'run', label: 'R (from cran.r-project.org)',
+    program: '{runtime:rig}/bin/rig', args: ['add', 'release', '--user', '--without-pak', '--no-cache'],
+    env: { RIG_R_INSTALL_DIR: '{agent}', RIG_BINARY_DIR: '{agent}', RIG_DOWNLOAD_DIR: '{temp}', HOME: '{temp}', USERPROFILE: '{temp}' },
+    clearEnv: ['RIG_*', 'R_HOME', 'R_LIBS', 'R_LIBS_USER'],
+    path: ['{agent}'],
+    byPlatform: { windows: { program: '{runtime:rig}/bin/rig.exe' } },
+  };
+}
+
+// How each host runtime is installed, from client.config.json "runtimes" (see hostRuntimes below).
+const HOST_RUNTIME_STEPS = {
+  uv: (runtimes) => [runtimeStep('uv', runtimes.uv)],
+  python: (runtimes, options) => [runtimeStep('uv', runtimes.uv), uvPythonStep(options.pythonVersion)],
+  r: (runtimes) => [runtimeStep('rig', runtimes.rig), rigStep()],
+  node: (runtimes) => [runtimeStep('node', runtimes.node)],
+  git: (runtimes) => [runtimeStep('mingit', runtimes.mingit)],
+};
+
+/**
+ * client.config.json "hostRuntimes": what a client checks the user's computer for --
+ * git, Python, R, the node some agents need -- and how it may install each for the user, when they
+ * ask, into its own folder (the same "install" steps as an agent's; see installFor). command is what
+ * the install provides, detect the names the client looks for to tell whether one is installed
+ * already. An entry whose runtime has no archive for a platform is simply not installable there (git:
+ * MinGit is Windows only; clients use the system's own route on macOS and Linux). A bad entry is a
+ * mistake in this repo: the build fails.
+ */
+export function buildHostRuntimes(hostRuntimes = {}, runtimes = {}) {
+  const entries = [];
+  for (const [id, options] of Object.entries(hostRuntimes)) {
+    const steps = HOST_RUNTIME_STEPS[id];
+    if (!steps) throw new Error(`hostRuntimes.${id}: no way to install it (known: ${Object.keys(HOST_RUNTIME_STEPS).join(', ')})`);
+    const detect = options.detect || [options.command];
+    if (!validCommand(options.command) || !detect.every(validCommand)
+        || !Object.values(options.commandByPlatform || {}).every(validCommand))
+      throw new Error(`hostRuntimes.${id}: command and detect must be bare executable names`);
+    const entry = { id, displayName: options.displayName || id, command: options.command };
+    if (options.commandByPlatform) entry.commandByPlatform = options.commandByPlatform;
+    entry.detect = detect;
+    entry.install = checkInstall({ steps: steps(runtimes, options) }, `hostRuntimes.${id}`);
+    entries.push(entry);
+  }
+  return entries;
 }
 
 /** One sd-ai agent config (frontmatter + prompt) as a client persona. */
@@ -728,6 +817,8 @@ export function buildManifest({ registry, personas, config, engineBriefs = {}, t
     permissions: config.permissions || { default: 'ask', autoAllow: [] },
     configOptions: config.configOptions || {},
     flags: config.flags || {},
+    // What a client checks the user's computer for, and may install for them (clients that predate it ignore it).
+    hostRuntimes: buildHostRuntimes(config.hostRuntimes, config.runtimes),
   };
 }
 

@@ -136,6 +136,25 @@ session is not a stream of permission prompts. A mode the user picks in the clie
 other assistants start as the user configured them. `configOptions.defaults` (the same for every
 assistant) and `configOptions.hide` stay empty; the tests check all of this.
 
+**A client's own file access and terminals.** A client that has editors and terminals of its own
+offers them to the agent through ACP's `fs/*` and `terminal/*`, so the agent reads
+unsaved editor text and its commands run in the client's terminal panel. An agent that handles
+either badly can be kept off it with `agentOverrides.<id>.clientServices`: `{"fs": false}` and/or
+`{"terminal": false}`. Only switches that are off reach the manifest (absent means on), and clients
+that predate the field ignore it. No agent is switched off today.
+
+**Host runtimes (git, Python, R, Node).** `hostRuntimes` lists what a client that runs the user's
+own code checks their computer for, and may install for them when they ask:
+`{ id, displayName, command, commandByPlatform?, detect, install }`. `detect` names the programs that
+mean it is already installed; `install` is the same generic steps as an agent's, into the client's own
+folder, never system-wide and without administrator rights. Built from `client.config.json`
+`hostRuntimes` and `runtimes` (pinned archives with their sha256): Python is the uv archive, then
+`uv python install <pythonVersion>`; R is the rig archive, then `rig add release --user`; Node is the
+same node runtime the agents' installs use; git is MinGit, which exists for Windows only (clients offer
+the Xcode Command Line Tools on macOS and the distro's package manager on Linux). uv, rig and MinGit are
+pinned by hand: to move one, update its version, urls and checksums (GitHub's release `digest`).
+Clients that predate the field ignore it.
+
 **No sd-ai AI tokens are ever spent for these clients.** Building the manifest only reads prompt
 text and tool schemas from this repo (its only network access is the ACP Registry and npm metadata),
 and a stand-in never calls sd-ai: the client gathers the inputs locally and the user's own assistant,
