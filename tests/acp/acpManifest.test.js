@@ -65,7 +65,7 @@ describe('ACP manifest', () => {
     expect(skipped).toEqual(['multi']);
     const claude = agents.find(a => a.id === 'claude');
     expect(claude.displayName).toBe('Claude');
-    expect(claude.executableEnv).toEqual({ CLAUDE_CODE_EXECUTABLE: 'claude' });
+    expect(claude.executableEnv).toBeUndefined();
     expect(agents.find(a => a.id === 'gemini').args).toEqual(['--acp']);
     expect(agents.find(a => a.id === 'bin')).toMatchObject({ command: 'bin-acp', displayName: 'Bin' });
   });

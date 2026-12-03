@@ -230,9 +230,6 @@
     "claude-acp": {
       "id": "claude",
       "displayName": "Claude",
-      "executableEnv": {
-        "CLAUDE_CODE_EXECUTABLE": "claude"
-      },
       "signInText": "open a terminal, run `claude` and sign in (type /login if it does not ask). An Anthropic API key, Amazon Bedrock or Google Vertex set up for Claude Code also works.",
       "configDefaults": {
         "mode": [
