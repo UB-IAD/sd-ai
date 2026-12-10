@@ -33,16 +33,6 @@
   "_installableComment": "agents the client may install itself, into a folder of its own, when the user asks it to; clients keep what they installed up to date with this manifest. An npx entry: the registry's exact package version, plus extraPackages (exact, or following the agent's own package: versionFrom, with a fallback for offline builds), on runtimes.node. A binary entry: the registry's archives, each with the registry's sha256, else one pinned here for that exact url (sha256: {url: hash}), else the one the server works out by downloading it.",
   "installable": {
     "claude-acp": {
-      "extraPackages": [
-        {
-          "package": "@anthropic-ai/claude-code",
-          "versionFrom": {
-            "dependency": "@anthropic-ai/claude-agent-sdk",
-            "field": "claudeCodeVersion"
-          },
-          "fallback": "2.1.296"
-        }
-      ],
       "env": {
         "DISABLE_AUTOUPDATER": "1"
       }
@@ -230,7 +220,7 @@
     "claude-acp": {
       "id": "claude",
       "displayName": "Claude",
-      "signInText": "open a terminal, run `claude` and sign in (type /login if it does not ask). An Anthropic API key, Amazon Bedrock or Google Vertex set up for Claude Code also works.",
+      "signInText": "choose a sign-in method when asked (the Claude account sign-in opens in a terminal), or set up an Anthropic API key, Amazon Bedrock or Google Vertex for Claude Code.",
       "configDefaults": {
         "mode": [
           "auto"

@@ -109,8 +109,9 @@ works out what moves on before it replaces the manifest being served (`resolveIn
 release never makes an install drop out:
 
 - the agents themselves: the registry's current version (npm packages are exact in the registry);
-- companion packages that follow their agent: Claude Code is the version the adapter's Agent SDK
-  was made for (`claudeCodeVersion`), via `extraPackages: [{package, versionFrom, fallback}]`;
+- companion packages that follow their agent, via `extraPackages: [{package, versionFrom, fallback}]`
+  (e.g. a package pinned to the version a dependency was made for). Claude needs none: its adapter
+  runs the Claude Code bundled in its Agent SDK, so the client sets no `CLAUDE_CODE_EXECUTABLE`;
 - tracked runtimes: Node moves to the newest release of `track.major`, with checksums from that
   release's `SHASUMS256.txt`;
 - archives the registry gives no checksum for (Antigravity's): the server downloads each new url

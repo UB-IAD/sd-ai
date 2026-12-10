@@ -278,7 +278,8 @@ describe('ACP manifest', () => {
     const resolved = await resolveInstalls(registry, config, offline);
     // Offline: as configured.
     expect(resolved.runtimes.node.version).toBe(config.runtimes.node.version);
-    expect(resolved.installable['claude-acp'].extraPackages).toEqual(['@anthropic-ai/claude-code@' + config.installable['claude-acp'].extraPackages[0].fallback]);
+    // Claude's adapter runs the Claude Code its Agent SDK bundles: nothing installed beside it.
+    expect(resolved.installable['claude-acp'].extraPackages).toBeUndefined();
     // An installable binary agent on a release nobody has hashed or pinned is reported, not silently dropped.
     const moved = registry.map(a => a.id !== 'antigravity-acp' ? a : { ...a, distribution: { binary: Object.fromEntries(
       Object.entries(a.distribution.binary).map(([t, b]) => [t, { ...b, archive: b.archive.replace(/1\.2\.1/g, '9.9.9') }])) } });
