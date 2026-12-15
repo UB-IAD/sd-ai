@@ -3,7 +3,7 @@ import { describe, test, expect, jest, beforeAll, beforeEach } from '@jest/globa
 // An orchestrator that says the next queued reply each turn, optionally writing a model first.
 let replies = [];
 let received = [];
-jest.unstable_mockModule('../../agent/AgentOrchestrator.js', () => ({
+jest.unstable_mockModule('../../../agent/AgentOrchestrator.js', () => ({
     AgentOrchestrator: class MockOrchestrator {
         constructor(sessionManager, sessionId, sendFn) {
             this._sm = sessionManager;
@@ -22,7 +22,7 @@ jest.unstable_mockModule('../../agent/AgentOrchestrator.js', () => ({
 }));
 
 // The scripted user's router: a question mentioning "delay" asks topic 1; anything with "?" is a question.
-jest.unstable_mockModule('../../evals/utilities/judge.js', () => ({
+jest.unstable_mockModule('../../../evals/utilities/judge.js', () => ({
     extract: async (key, messages) => {
         const text = messages[1].content.split('Message:')[1];
         return { asksQuestion: text.includes('?') ? 'yes' : 'no', topics: [{ number: 1, asked: text.includes('delay') ? 'yes' : 'no' }] };
@@ -33,7 +33,7 @@ jest.unstable_mockModule('../../evals/utilities/judge.js', () => ({
 let runAgent;
 let patchAgentConfig;
 beforeAll(async () => {
-    ({ runAgent, patchAgentConfig } = await import('../../agent/utilities/AgentEvalRunner.js'));
+    ({ runAgent, patchAgentConfig } = await import('../../../evals/bridges/sd-ai/agentSession.js'));
 });
 beforeEach(() => { replies = []; received = []; });
 

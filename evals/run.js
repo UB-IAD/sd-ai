@@ -1,3 +1,6 @@
+// First: settles the environment before config.js reads it (see harnessEnv.js).
+import "./harnessEnv.js";
+
 import dataForge from "data-forge";
 
 import { spawnSync } from "child_process";
@@ -16,29 +19,41 @@ import prompts from "prompts";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
-import { withCostAccounting } from "../utilities/costAccounting.js";
 import { ANTHROPIC_REFUSAL_PREFIX } from "../utilities/LLMWrapper.js";
 import { printTable, pivotAndUnstack, uniqueFileId } from "./helpers.js";
 import {
   BASELINE_TOKEN_USAGE,
   TOKENS_PER_MINUTE,
   REQUESTS_PER_MINUTE,
-  applyDefaultLimits,
+  applyDefaultLimits, withDefaultLaunch,
   loadCategoryTests,
+  unknownFilterNames,
   loadTestsForEngine,
   createEngineBackoff,
+  isTestLevelError,
+  isDeclaredTestFailure,
+  createConcurrencyLimit,
+  addSpend,
+  costRow,
 } from "./runHelpers.js";
+import { runConversation, toGeneratedResponse, isConversation } from "./conversation.js";
+import { openSession } from "./protocol/client.js";
+import { withCostAccounting } from "../utilities/costAccounting.js";
+import { startApp, relaunchIfExited as relaunchApp } from "./protocol/launch.js";
+import { startCostListener, addCosts } from "./protocol/costListener.js";
+import { startAnalysisService, ANALYSIS_TOOLS, mergeServedCalls } from "./protocol/analysisService.js";
 
 import "dotenv/config";
 
-// Running evals: silence the engines' / agent's internal logger so its debug
-// output doesn't interleave with the progress bar and result tables. The logger
-// re-reads this flag on every call, so it takes effect for modules already
-// imported above as well as the engines and categories loaded dynamically below.
-// WorkerSpawner forwards the same flag into any sandboxed sub-process it spawns.
-// Set SDAI_TEST_MODE explicitly to opt out (e.g. SDAI_TEST_MODE=false) when you
-// need the agent's logs while debugging.
+// Running evals: silence the shared logger (used by the judges, and by the sd-ai bridge, which
+// inherits this environment) so its debug output doesn't interleave with the progress bar and
+// result tables. The logger re-reads this flag on every call, so it takes effect for modules
+// already imported above as well as the categories loaded dynamically below. Set SDAI_TEST_MODE
+// explicitly to opt out (e.g. SDAI_TEST_MODE=false) when you need the logs while debugging.
 process.env.SDAI_TEST_MODE ??= 'true';
+// Loaded from .env just above, after harnessEnv.js removed it: removed again so no app the harness
+// launches inherits it (see harnessEnv.js).
+delete process.env.TOKEN_REPORTER_URL;
 
 const argv = yargs(hideBin(process.argv))
   .option("experiment", {
@@ -108,24 +123,26 @@ if (isContinuing) {
 }
 
 
+// Groups and tests an experiment's category filters name that do not exist: they select nothing.
+const unknownFilterWarnings = new Set();
+
 // goal of tests is to create a pretty flat denormaized structure
 // but all keyed on engine name so that we can easily rate limit by engine
 const tests = Object.fromEntries(
   (await Promise.all(
     Object.entries(experiment.engineConfigs)
       .map(async ([engineConfigName, rawEngineConfig]) => {
-        const engineConfig = applyDefaultLimits(rawEngineConfig);
+        const engineConfig = withDefaultLaunch(applyDefaultLimits(rawEngineConfig));
 
         const allTests = Object.fromEntries(
           await Promise.all(
             Object.entries(experiment.categories).map(async ([categoryName, filter]) => {
               const { groups } = await import(`./categories/${categoryName}.js`);
+              for (const unknown of unknownFilterNames(groups, filter)) unknownFilterWarnings.add(`${categoryName} / ${unknown}`);
               return [categoryName, loadCategoryTests(groups, filter)];
             })
           )
         );
-
-        const engine = await import(`./../engines/${engineConfig.engine}/engine.js`);
 
         return [engineConfigName, loadTestsForEngine(allTests, engineConfig, engineConfigName)];
       })
@@ -183,8 +200,8 @@ const TEST_LEVEL_ERROR_PREFIXES = [
     'SDCodeError',
 ];
 
-const isTestLevelError = (err) =>
-    TEST_LEVEL_ERROR_PREFIXES.some((prefix) => err.includes(prefix));
+// An app can also say an error is one test's own: a non-200 with "scope": "test" (SPEC.md). That
+// is scored as a failed test straight away, with no retries.
 
 // Retry backoff, held per engine config rather than per test — see createEngineBackoff.
 const engineBackoff = createEngineBackoff();
@@ -198,8 +215,13 @@ if (isContinuing) {
 }
 console.log("Sequential: " + (experiment.sequential || "false"));
 console.log("Verbose: " + experiment.verbose);
-console.log(`On error: retry up to ${MAX_GENERATION_RETRIES}x, then score the test as a failure (refusals, invalid model output) or stop the config and keep progress for resume (anything else)`);
+console.log(`On error: retry up to ${MAX_GENERATION_RETRIES}x, then score the test as a failure (refusals, invalid model output) or stop the config and keep progress for resume (anything else). An app error with "scope": "test" scores the test as a failure at once`);
 console.log();
+if (unknownFilterWarnings.size > 0) {
+  console.log(chalk.yellow(`Warning: the experiment's category filters name ${unknownFilterWarnings.size} group(s) or test(s) that do not exist, and select nothing:`));
+  for (const unknown of unknownFilterWarnings) console.log(chalk.yellow(`  ${unknown}`));
+  console.log();
+}
 
 console.log(chalk.blue("Engine Configurations:"));
 printTable(
@@ -207,7 +229,8 @@ printTable(
     values: Object.entries(tests).map(([engineConfigName, engineTests]) => {
       return {
         engineConfigName: engineConfigName,
-        engine: engineTests[0].engineConfig.engine,
+        engine: engineTests[0].engineConfig.engine ?? "",
+        app: engineTests[0].engineConfig.url ?? (engineTests[0].engineConfig.launch ? "launched" : ""),
         "tokensPerMinute (TPM)":
           engineTests[0].engineConfig.limits.tokensPerMinute +
           (engineTests[0].engineConfig.limits.tokensPerMinute !=
@@ -260,6 +283,100 @@ if (process.env.SDAI_NONINTERACTIVE !== '1') {
 }
 
 
+// Every system under test is an app reached over the protocol in evals/protocol/SPEC.md, sd-ai's
+// own engines included (through evals/bridges/sd-ai). The URL of each config's app, filled in once
+// the apps are started below.
+const appUrls = new Map();
+const appStops = [];
+// What the harness launched itself, by config: started again if it exits mid-run (see relaunchIfExited).
+const launchedApps = new Map();
+const MAX_RELAUNCHES = 5;
+
+/**
+ * An app the harness launched that has exited (it crashed, say) is started again, so the test's retry
+ * reaches a running app rather than a dead port. At most MAX_RELAUNCHES times per config. Every test
+ * in flight when it crashed asks; they share one restart (see launch.js relaunchIfExited).
+ */
+async function relaunchIfExited(engineConfigName) {
+  const launched = launchedApps.get(engineConfigName);
+  await relaunchApp(launched, MAX_RELAUNCHES, async (restart) => {
+    console.error(chalk.yellow(`${engineConfigName}: its app exited; starting it again (${restart} of ${MAX_RELAUNCHES})`));
+    try {
+      const app = await startApp(engineConfigName, launched.engineConfig, experimentResultsName);
+      launched.app = app;
+      appUrls.set(engineConfigName, app.url);
+      appStops.push(app.stop);
+    } catch (err) {
+      console.error(chalk.red(`${engineConfigName}: could not start its app again: ${err.message}`));
+    }
+  });
+}
+const stopApps = () => { while (appStops.length) appStops.pop()(); };
+process.on("exit", stopApps);
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+  process.on(signal, () => { stopApps(); process.exit(code); });
+}
+
+// The session slots of each config with `maxConcurrentSessions` (see runHelpers createConcurrencyLimit).
+const sessionLimits = new Map();
+const sessionLimit = (engineConfig, engineConfigName) => {
+  if (!sessionLimits.has(engineConfigName)) sessionLimits.set(engineConfigName, createConcurrencyLimit(engineConfig.maxConcurrentSessions));
+  return sessionLimits.get(engineConfigName);
+};
+
+// A bad `maxConcurrentSessions` is refused now, not when the config's first test asks for a slot.
+for (const [engineConfigName, engineTests] of Object.entries(tests)) {
+  try {
+    sessionLimit(engineTests[0].engineConfig, engineConfigName);
+  } catch (err) {
+    console.error(chalk.red(chalk.bold(`${engineConfigName}: ${err.message}`)));
+    process.exit(1);
+  }
+}
+
+// Cost reported by an AI service the app talks to (see evals/protocol/costListener.js): one
+// listener per `costReportPort`, shared by every config that names it. The calls it hears are told
+// apart only by when they arrive, so this needs one test at a time.
+const costListeners = new Map();
+for (const [engineConfigName, engineTests] of Object.entries(tests)) {
+  const port = engineTests[0].engineConfig.costReportPort;
+  if (port === undefined || costListeners.has(port)) continue;
+  if (!experiment.sequential) {
+    console.error(chalk.red(chalk.bold(`${engineConfigName} sets costReportPort, which needs "sequential": true at the top of the experiment file`)));
+    process.exit(1);
+  }
+  try {
+    const listener = await startCostListener(port);
+    costListeners.set(port, listener);
+    appStops.push(listener.stop);
+  } catch (err) {
+    console.error(chalk.red(chalk.bold(`Could not listen for cost reports on port ${port}: ${err.message}`)));
+    process.exit(1);
+  }
+}
+
+// Start every app the experiment launches itself (`launch`), or note where an already-running one
+// is (`url`). A config whose every test is already in the resume file needs no app at all.
+for (const [engineConfigName, engineTests] of Object.entries(tests)) {
+  const allCached = engineTests.every((test) => previousResults.some((r) =>
+    r.engineConfigName == test.engineConfigName && r.category == test.category &&
+    r.group == test.group && r.testParams.name == test.testParams.name));
+  if (allCached) continue;
+  try {
+    // `{costUrl}` in a launch command is where that config's cost listener hears reports.
+    const engineConfig = { ...engineTests[0].engineConfig };
+    const listener = costListeners.get(engineConfig.costReportPort);
+    if (engineConfig.launch && listener) engineConfig.launch = engineConfig.launch.replaceAll("{costUrl}", listener.url);
+    const app = await startApp(engineConfigName, engineConfig, experimentResultsName);
+    appUrls.set(engineConfigName, app.url);
+    appStops.push(app.stop);
+    launchedApps.set(engineConfigName, { app, engineConfig, restarts: 0, relaunching: null });
+  } catch (err) {
+    console.error(chalk.red(chalk.bold(`Could not start the app for ${engineConfigName}: ${err.message}`)));
+    process.exit(1);
+  }
+}
+
 const progress = new cliProgress.MultiBar(
   {
     clearOnComplete: true,
@@ -294,19 +411,118 @@ const printEarlyResults = (r) => {
 const generationCache = new Map();
 
 
-/** Fold one attempt's cost into a running total for the test. */
-function addSpend(total, accounting) {
-  if (!accounting) return total;
-  total.totalCost += accounting.totalCost;
-  total.calls += accounting.calls;
-  total.unpricedCalls += accounting.unpricedCalls;
-  for (const [model, per] of Object.entries(accounting.byModel)) {
-    const entry = (total.byModel[model] ??= { calls: 0, cost: 0, unpricedCalls: 0 });
-    entry.calls += per.calls;
-    entry.cost += per.cost;
-    entry.unpricedCalls += per.unpricedCalls;
+// The evals' analysis tools for apps other than sd-ai's bridge: one service for the run, started the
+// first time a test asks for them.
+let analysisServicePromise = null;
+const analysisService = () => {
+  analysisServicePromise ??= startAnalysisService().then((service) => {
+    appStops.push(service.stop);
+    return service;
+  });
+  return analysisServicePromise;
+};
+
+// How long one turn may take before the app is treated as hung. Agent turns can legitimately run
+// for many minutes, so this is generous; a config can set its own `turnTimeoutMs`.
+const TURN_TIMEOUT_MS = 60 * 60 * 1000;
+
+/**
+ * Hold one test's conversation with its config's app. Resolves to the same `{ value, accounting }`
+ * shape withCostAccounting gave when engines ran in-process: `value` is what the category grades
+ * (or `{ err }`), `accounting` what every turn reported spending, failed turns included.
+ */
+async function generateThroughApp(test, additionalParameters) {
+  // `turns` and `userScript` drive the conversation and never reach the app: the scripted user's
+  // fact bank is what the agent is meant to draw out.
+  const { turns, userScript, ...parameters } = additionalParameters;
+  // Each upload gets the id the process check for "read an uploaded document" looks for in a read's
+  // arguments (evals/utilities/toolLog.js readUpload). sd-ai names its uploads this way already;
+  // another app's read of the file by its own path or file name counts too.
+  if (Array.isArray(parameters.attachments)) {
+    parameters.attachments = parameters.attachments.map((a, i) => ({ ...a, id: `eval-file-${i + 1}` }));
   }
-  return total;
+  const setup = {
+    mode: parameters.mode ?? null,
+    model: test.testParams["currentModel"] === undefined ? null : structuredClone(test.testParams["currentModel"]),
+    parameters,
+    userPresent: isConversation(turns, userScript),
+  };
+
+  const accounting = { totalCost: 0, calls: 0, unpricedCalls: 0, byModel: {} };
+  const charge = (cost) => {
+    // An app that reports no cost leaves the total a lower bound, and says so.
+    if (!cost) { accounting.calls += 1; accounting.unpricedCalls += 1; return; }
+    addSpend(accounting, {
+      totalCost: cost.total ?? 0,
+      calls: cost.calls ?? 1,
+      unpricedCalls: cost.unpricedCalls ?? 0,
+      byModel: cost.byModel ?? {},
+    });
+  };
+
+  // What the AI service the app talks to reported during a turn, if the config listens for it. Added
+  // to what the app itself reported (its own calls), so the two together are the turn's cost.
+  const listener = costListeners.get(test.engineConfig.costReportPort);
+  const session = openSession(appUrls.get(test.engineConfigName), setup, test.engineConfig.turnTimeoutMs ?? TURN_TIMEOUT_MS);
+  // A test that gives the agent the evals' analysis tools: the app is told where they are served
+  // (see evals/protocol/analysisService.js), and the service knows this session's calibration data
+  // until the test ends. sd-ai's bridge serves them itself from `parameters` and ignores this.
+  let analysis = null;
+  if (parameters.analysisTools) {
+    analysis = await analysisService();
+    analysis.register(session.id, parameters.calibrationData ?? null);
+    setup.analysis = { url: analysis.url, session: session.id, tools: ANALYSIS_TOOLS };
+  }
+  const send = async (text) => {
+    const since = listener?.mark();
+    const heard = () => listener ? listener.take(since) : Promise.resolve(null);
+    try {
+      const turn = await session.send(text);
+      charge(addCosts(turn.cost ?? null, await heard()));
+      // The analysis calls the service served during this turn join the turn's tool calls, unless
+      // the app reported them itself.
+      if (analysis) {
+        const toolCalls = mergeServedCalls(turn.toolCalls, analysis.takeServed(session.id));
+        return toolCalls === undefined ? turn : { ...turn, toolCalls };
+      }
+      return turn;
+    } catch (err) {
+      // A failed turn's analysis calls belong to no turn the graders see.
+      analysis?.takeServed(session.id);
+      const cost = addCosts(err.cost ?? null, await heard());
+      if (cost) charge(cost);
+      // An app that died mid-turn: started again now, so this test's retry finds it running.
+      await relaunchIfExited(test.engineConfigName);
+      throw err;
+    }
+  };
+
+  // The harness makes LLM calls of its own during a conversation (the scripted user's router), and
+  // a test's row has always been charged for them. Counted here, beside what the app reported.
+  const { value: outcome, accounting: harnessSpend } = await withCostAccounting(async () => {
+    try {
+      const result = await runConversation(send, {
+        prompt: test.testParams["prompt"],
+        turns,
+        userScript,
+        // Agents get one nudge when a build ends with an empty model; see conversation.js.
+        correctEmptyModel: test.engineConfig.correctEmptyModel === true && !String(parameters.mode ?? "").endsWith("-discuss"),
+      });
+      const response = toGeneratedResponse(result);
+      // The files this test attached, as the app was given them: a read naming one counts as
+      // reading the upload (evals/utilities/toolLog.js readUpload).
+      if (Array.isArray(parameters.attachments)) response.attachments = parameters.attachments;
+      return { value: response };
+    } catch (err) {
+      // An error the app said is this test's own (`"scope": "test"`) is scored, not retried.
+      return { value: { err: err?.message ?? String(err), ...(err?.scope === "test" ? { errScope: "test" } : {}) } };
+    } finally {
+      await session.end();
+      analysis?.unregister(session.id);
+    }
+  });
+  addSpend(accounting, { ...harnessSpend, harness: harnessSpend });
+  return { value: outcome.value, accounting };
 }
 
 const runEngineTests = async ([engineConfigName, engineTests]) => {
@@ -487,35 +703,26 @@ const runSingleTest = async (
           if (stoppedEngineConfigs.has(test.engineConfigName))
             return { value: { skipped: true }, accounting: null };
 
-          const engine = await import(
-            `../engines/${test["engineConfig"]["engine"]}/engine.js`
-          );
-          const instance = new engine.default();
-
           if (experiment.verbose === 2)
             console.log(
-              chalk.blue(`Rate limit passed ${name}, awaiting engine response`)
+              chalk.blue(`Rate limit passed ${name}, awaiting the app's response`)
             );
 
-          // Every LLM call made while generating lands in this scope, however deep:
-          // a plain engine's own call, and for an agent engine its conversation turns
-          // plus every engine it drives through a tool. So `accounting` is the whole
-          // price of producing this response, not just the outermost request.
-          // The stopwatch starts here: both rate limiters and the backoff hold are above.
-          const generationStart = Date.now();
-          // Every engine config's copy of a test shares one test object, so the input model
-          // is handed over as a deep copy. Merlin's eval client edits its session model in
-          // place; handed the shared object, its repair of the injected error became the
-          // input every later config saw (19 of 20 v2 rows of COVID-19 lookup error 1 were
-          // given an already-fixed model).
-          const generated = await withCostAccounting(() => instance.generate(
-            test.testParams["prompt"],
-            test.testParams["currentModel"] === undefined ? undefined : structuredClone(test.testParams["currentModel"]),
-            additionalParameters
-          ));
-          // Siblings awaiting this same promise report the generation they are grading,
-          // which is the number they should carry — they did no engine work of their own.
-          return { ...generated, generationMs: Date.now() - generationStart };
+          // A config with `maxConcurrentSessions` holds at most that many sessions with its app at
+          // once; the rest wait here for a slot.
+          return sessionLimit(test.engineConfig, test.engineConfigName).run(async () => {
+            if (stoppedEngineConfigs.has(test.engineConfigName))
+              return { value: { skipped: true }, accounting: null };
+            // The stopwatch starts here: both rate limiters, the backoff hold and the wait for a
+            // session slot are above.
+            const generationStart = Date.now();
+            // The input model is handed over as a copy: every engine config's copy of a test
+            // shares one test object (see generateThroughApp).
+            const generated = await generateThroughApp(test, additionalParameters);
+            // Siblings awaiting this same promise report the generation they are grading,
+            // which is the number they should carry — they did no engine work of their own.
+            return { ...generated, generationMs: Date.now() - generationStart };
+          });
         })();
         generationCache.set(generationKey, generationPromise);
       }
@@ -538,10 +745,16 @@ const runSingleTest = async (
       // This engine config is stopping already; don't burn retries on top of it.
       if (stoppedEngineConfigs.has(test.engineConfigName)) break;
 
+      attemptErrors.push({ attempt: attempt + 1, error: generateResponse.err });
+
+      // The app said this test failed (`"scope": "test"`): a retry would fail the same way, so the
+      // test is scored now. The failure stays cached, so a sibling sharing this generation is
+      // scored on it too rather than paying for the same failure again.
+      if (isDeclaredTestFailure(generateResponse)) break;
+
       // A failed generation must not be cached: drop it so this retry, or a later
       // sibling, regenerates rather than inheriting the failure.
       generationCache.delete(generationKey);
-      attemptErrors.push({ attempt: attempt + 1, error: generateResponse.err });
 
       if (attempt < MAX_GENERATION_RETRIES) {
         // Backing off matters more than retrying: a 429 or an overloaded provider is
@@ -580,7 +793,7 @@ const runSingleTest = async (
       // A test-level error is the exception — see TEST_LEVEL_ERROR_PREFIXES. It says this
       // one generation failed, not that the provider is unhealthy, so it scores as a
       // failed test and the config carries on to its remaining rows.
-      if (!isTestLevelError(generateResponse.err)) {
+      if (!isTestLevelError(generateResponse, TEST_LEVEL_ERROR_PREFIXES)) {
         stoppedEngineConfigs.add(test.engineConfigName);
         failedTests.push({
           engineConfigName: test.engineConfigName,
@@ -603,20 +816,17 @@ const runSingleTest = async (
       // there is nothing for a category to grade.
       testWithResult = structuredClone(test);
       testWithResult["duration"] = generationMs;
-      testWithResult["generatedResponse"] = { err: generateResponse.err };
-      testWithResult["cost"] = {
-        total: spend.totalCost,
-        calls: spend.calls,
-        unpricedCalls: spend.unpricedCalls,
-        byModel: spend.byModel,
-        reusedGeneration,
-        ...(attemptErrors.length > 0 ? { failedAttempts: attemptErrors.length } : {}),
+      testWithResult["generatedResponse"] = {
+        err: generateResponse.err,
+        ...(isDeclaredTestFailure(generateResponse) ? { errScope: "test" } : {}),
       };
+      testWithResult["cost"] = costRow(spend, reusedGeneration, attemptErrors.length);
       testWithResult["failures"] = [{
         type: "Generation failed",
-        details:
-          `The engine returned no model after ${attemptErrors.length} attempt(s). ` +
-          `Last error: ${generateResponse.err}`,
+        details: isDeclaredTestFailure(generateResponse)
+          ? `The app reported that this test failed: ${generateResponse.err}`
+          : `The engine returned no model after ${attemptErrors.length} attempt(s). ` +
+            `Last error: ${generateResponse.err}`,
       }];
       testWithResult["failureSummary"] = { "Generation failed": 1 };
       testWithResult["pass"] = false;
@@ -642,17 +852,7 @@ const runSingleTest = async (
     // rate-limiter queue, which is why this used to grow with the number of tests in a run.
     testWithResult["duration"] = generationMs;
     testWithResult["generatedResponse"] = generateResponse || {};
-    testWithResult["cost"] = {
-      // USD for the generation behind this test, summed over every attempt it took.
-      // `unpricedCalls` is what keeps this honest: a call with no price contributes
-      // nothing to the total, so a non-zero count means `total` is a lower bound.
-      total: spend.totalCost,
-      calls: spend.calls,
-      unpricedCalls: spend.unpricedCalls,
-      byModel: spend.byModel,
-      reusedGeneration,
-      ...(attemptErrors.length > 0 ? { failedAttempts: attemptErrors.length } : {}),
-    };
+    testWithResult["cost"] = costRow(spend, reusedGeneration, attemptErrors.length);
 
     if (experiment.verbose === 2)
       console.log(
@@ -891,3 +1091,6 @@ printTable(summary);
 fs.writeFileSync(`${experimentResultsName}_summary.csv`, await summary.toCSV());
 
 console.log(chalk.blue(`Wrote result and summaries to various ${chalk.bold(experimentResultsName)} files`));
+
+// The run is over: stop every app this run launched.
+stopApps();

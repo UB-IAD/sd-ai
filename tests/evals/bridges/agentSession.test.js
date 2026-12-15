@@ -15,7 +15,7 @@ let simulatorError = null;
 
 // Mocks must be declared at the top level before any dynamic import of the
 // module under test, so Jest can intercept the module registry.
-jest.unstable_mockModule('../../agent/AgentOrchestrator.js', () => ({
+jest.unstable_mockModule('../../../agent/AgentOrchestrator.js', () => ({
   AgentOrchestrator: class MockOrchestrator {
     constructor(sessionManager, sessionId, sendFn, _config, provider, intelligence, toolModels) {
       this._sessionManager = sessionManager;
@@ -61,11 +61,11 @@ jest.unstable_mockModule('../../agent/AgentOrchestrator.js', () => ({
   },
 }));
 
-jest.unstable_mockModule('../../utilities/SDJsonToXMILE.js', () => ({
+jest.unstable_mockModule('../../../utilities/SDJsonToXMILE.js', () => ({
   default: () => '<xml/>',
 }));
 
-jest.unstable_mockModule('../../evals/utilities/simulator/PySDSimulator.js', () => ({
+jest.unstable_mockModule('../../../evals/utilities/simulator/PySDSimulator.js', () => ({
   default: class MockSimulator {
     async simulate() {
       if (simulatorError) throw new Error(simulatorError);
@@ -81,7 +81,7 @@ let validateModelLikeClient, modelIsEmpty, summarizeSimulationError;
 beforeAll(async () => {
   ({ findFeedbackLoops, patchAgentConfig, runAgent,
      validateModelLikeClient, modelIsEmpty, summarizeSimulationError } =
-    await import('../../agent/utilities/AgentEvalRunner.js'));
+    await import('../../../evals/bridges/sd-ai/agentSession.js'));
 });
 
 beforeEach(() => {

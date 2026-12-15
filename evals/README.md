@@ -1,8 +1,8 @@
 # Evals
-CLI (command line interface) app that runs within sd-ai project to measure outputs of an engine against various quality benchmarks.
+CLI (command line interface) app that measures an AI assistant for System Dynamics modeling against the BEAMS benchmarks. It lives in the sd-ai project, but it does not depend on sd-ai at run time: it measures sd-ai's own engines and agents, or any other application, the same way, through one small HTTP protocol (see "Systems Under Test: the App Protocol").
 
 # Goals
-- provide a single executable source of truth that answers the question: how good is this sd-ai engine?
+- provide a single executable source of truth that answers the question: how good is this engine, agent or application?
 - translate benchmarks outlined by [BEAMS](https://www.buffalo.edu/ai-data-science/research/beams.html) into executable code
 - allow engine creators to rapidly retest with detailed feedback (see `careful.json`)
 - provide summary outputs that are useful in a variety of contexts (e.g. industry papers, leaderboards, regression tests, etc)
@@ -13,6 +13,32 @@ CLI (command line interface) app that runs within sd-ai project to measure outpu
     - execute the tests, creating several results files in top-level project directory 
 - everything is configured in the required (`-e`) experiment json file defined in `evals/experiments/`
 - an `experiment.json` runs all specified test categories against all specified engine configurations
+- an engine config is one system under test: which `engine`, where to reach it (`launch` or `url`;
+  neither, for one of sd-ai's own engines), the `additionalParameters` it is given, and its rate
+  `limits`. A typical sd-ai config:
+
+```json
+"quantitative-claude-sonnet-5-5": {
+    "engine": "quantitative",
+    "additionalParameters": { "underlyingModel": "claude-sonnet-5-5" },
+    "limits": { "baselineTokenUsage": 10000 }
+}
+```
+
+- and one for an application you started yourself (see "Running against an application"), in an
+  experiment file with `"sequential": true` at its top level:
+
+```json
+"your-app-default-assistant": {
+    "engine": "your-app",
+    "url": "http://127.0.0.1:7777",
+    "costReportPort": 7790,
+    "additionalParameters": { "mode": "sfd" },
+    "limits": { "requestsPerMinute": 2 }
+}
+```
+
+- `engine` names the system on the leaderboard and, for sd-ai, which engine the bridge serves
 - several experiments are included; feel free to add your own too
     - `leaderboardCLD.json`, `leaderboardSFD.json` and `leaderboardDiscuss.json` run every applicable engine (often with several underlying LLMs) against every test of their board
         - **warning** this can be quite expensive, $50+ for a single execution
@@ -22,6 +48,102 @@ CLI (command line interface) app that runs within sd-ai project to measure outpu
         - `verbose: true` removes the progress bar in favor of detailed output
         - `sequential: true` runs only a single test at a time
         - `categoryName: [ "specificGroupsOnly" ]` specifies specific groups rather than run all tests in a category
+
+# Systems Under Test: the App Protocol
+- the harness never imports an engine or an agent. It talks to every system under test, sd-ai's own
+  included, through two HTTP endpoints the system serves: `POST /message` (one user message in,
+  the assistant's reply and its sd-json model out) and `POST /end`. The full contract, written for
+  application vendors, is `evals/protocol/SPEC.md`
+- an engine config names where its app is:
+    - `launch`: a command the harness runs before the config's tests and stops after the run.
+      `{port}` is replaced by a free port and the app is reached at `http://127.0.0.1:{port}`. The
+      command runs from the folder holding `evals/`
+    - or `url`: an app someone already started (another vendor's application, say)
+- sd-ai's engines are served by `evals/bridges/sd-ai/server.js`: a config that names an `engine` and
+  neither `launch` nor `url` is launched with
+  `node evals/bridges/sd-ai/server.js --port {port} --engine <engine>`. Plain engines get
+  one `generate` per message; the `test-agent-*` engines hold an agent session per protocol session
+- the conversation itself (first message, fixed `turns`, the scripted user, the single correction
+  for a build that ends empty) is the harness's, in `evals/conversation.js`, so every system is held
+  to the same conversation. `correctEmptyModel: true` on a config turns that correction on. Only sd-ai's
+  `test-agent-*` configs set it, as they always have; its wording names sd-ai's tools, so other
+  applications' configs leave it off
+- `turnTimeoutMs` on a config caps one turn (default 60 minutes)
+- a launched app's output goes to `<id>_<experiment>_<config>_app.log` next to the run files, never the console
+- what reaches the app on a session's first message is `setup`: the starting `model` (sd-json, or
+  `null`), the test's and config's merged `additionalParameters` as `parameters` (minus `turns` and
+  `userScript`, which the harness drives; the scripted user's fact bank never leaves the harness),
+  `mode`, and `userPresent` (true for conversations)
+- every attachment reaches the app with an `id` (`eval-file-1`, …); the "read an uploaded document"
+  check looks for that id, the attachment's absolute path or its file name in a read tool's
+  arguments (the response records the attachments as `attachments`)
+- the response graders receive is built by the harness the same way for every app: `model`,
+  `supportingInfo.explanation` and `output.textContent` (both the agent's text, all turns joined),
+  `toolLog` (when the app reports tool calls; the analysis service's calls are added to it),
+  `transcript` and `snapshots` (conversations), and `about` (when the app says what it is)
+- check an application's implementation, without grading anything:
+  `node evals/protocol/conformance.js http://127.0.0.1:7777`
+- `evals/bridges/` is the only part of `evals/` allowed to import sd-ai; `tests/evals/decoupling.test.js`
+  enforces it, and lists the few shared library files the rest may use. When the evals become their
+  own project, that list is what comes along, and `evals/bridges/sd-ai` stays with sd-ai
+
+## Layout
+- `run.js`: the harness. Loads an experiment, starts its apps, holds every test's conversation,
+  grades it, writes the results
+- `conversation.js`: the turn loop every system is held to
+- `protocol/`: `SPEC.md` (the contract for vendors), `sd-json.schema.json` (the model format),
+  `client.js` (the harness's side), `launch.js` (starting and stopping `launch` apps),
+  `costListener.js` (cost reported by an AI service an app uses), `analysisService.js` (the
+  analysis tools served to apps), `conformance.js` (checks an implementation)
+- `bridges/sd-ai/`: sd-ai's side of the protocol: `server.js` and, for agents, `agentSession.js`
+  (the stand-in client: model echo, simulation, feedback, analysis tools, uploads, unit checking)
+- `categories/`, `utilities/`, `floors/`, `experiments/`, `results/`: tests, grading helpers,
+  null-agent floors, experiment files, published leaderboards
+
+## Running against an application
+- start the application with its protocol server listening, then point a config's `url` at it
+- run `node evals/protocol/conformance.js <url>` once before a real run. It holds three short
+  sessions (a two-message causal loop diagram, a stock-and-flow model that must come back intact
+  and simulate, a discussion that must leave the model unchanged), checks the error shape and
+  `/end`, and grades nothing. A JSON object after the URL is merged into the sessions'
+  `parameters`, for an app whose parameters choose its assistant
+- whatever an app takes in `additionalParameters` (which assistant, which model) is the app's own
+  and reaches it unchanged as `setup.parameters`; the app's vendor documents them
+- an app that holds one session at a time sets `"maxConcurrentSessions": 1` on its config; the
+  config's other tests wait for the session to end. `"sequential": true` at the top level of the
+  experiment file (an experiment setting) runs one test at a time across every config instead
+- `turnTimeoutMs` on a config (default one hour) is the only limit on how long a turn may take;
+  when it runs out the harness closes the connection and the app must abandon the turn
+- an app answers a failure that belongs to one test with `{"error": "…", "scope": "test"}`: the
+  test is scored as failed and the run carries on. Any other error is retried up to 3 times, then
+  stops the config for a resume
+- attachments are absolute paths on the harness's machine, so the app must run on the same machine
+  (or see the same filesystem)
+- nobody is at the keyboard during a run, so an app should run its assistant unattended: no dialog
+  or question may wait on a person. With `userPresent: false` it decides for itself; with `true` the
+  harness's scripted user answers
+- **cost.** An app reports what each turn spent in the response's `cost`; that is the primary way.
+  The listener below is an optional local convenience for an AI service on the same machine that
+  already reports each call's usage
+- **cost from an AI service.** Many applications do not make their LLM calls themselves: an AI
+  service does, and the application never sees a price. When that service reports each call it
+  makes, the harness can collect those reports itself and charge them to the turn they arrived in:
+    - `costReportPort` on a config starts a listener on `http://127.0.0.1:<port>/` for the run.
+      Configs naming the same port share it
+    - start the service with its call reporting aimed there. For sd-ai that is
+      `TOKEN_REPORTER_URL=http://127.0.0.1:<port>/` in its environment; in a `launch` command,
+      `{costUrl}` stands for the listener's address
+    - every call the service reports between a message being sent and its answer (plus a short
+      settle for reports still in flight) is that turn's, so the experiment must be
+      `"sequential": true`; the harness refuses to run otherwise
+    - what the listener hears is added to the `cost` the app reports itself (e.g. an assistant that
+      reports its own spend), so an app reports only what the service does not
+    - the harness removes `TOKEN_REPORTER_URL` from its own environment at startup, so its own
+      judge and scripted-user calls are never reported to its listener
+
+## Adding another application
+- implement `POST /message` and `POST /end` as `evals/protocol/SPEC.md` describes, producing sd-json
+- check it with `conformance.js`, then add an engine config with its `url` (or a `launch` command)
 
 # Evals Structure
 - all tests are located in the `categories/` folder and have 3 layers:
@@ -49,7 +171,7 @@ CLI (command line interface) app that runs within sd-ai project to measure outpu
     - agent categories add a `role` to their methodology (see "Agent Evals"); the site shows it
       on every test page
 - all `tests` must have a `name`, `prompt`, and `expectations` object:
-    - `additionalParameters` can be specified if, for example, you have a `problemStatement` you wish to provide to the engine's generate function
+    - `additionalParameters` can be specified if, for example, you have a `problemStatement` you wish to give the system under test; they reach the app in `setup.parameters`
     - `expectations` is an object you can put anything in we just hold on to it then pass it back to your `evaluate` function later
 
 # Agent Evals
@@ -59,7 +181,8 @@ Themis) working through a whole session, rather than one engine call. The docume
 contributor needs.
 
 ## How a test runs
-- every test goes through `agent/utilities/AgentEvalRunner.js`, via one of three harness engines:
+- every test is a conversation over the app protocol; sd-ai's agents answer it through
+  `evals/bridges/sd-ai/agentSession.js`, via one of three harness engines:
     - `test-agent-build`: the agent must leave a model in the session
     - `test-agent-discuss`: an answer in text is enough
     - `test-agent-converse`: a multi-turn conversation, with fixed follow-up `turns` or a scripted user
@@ -252,6 +375,10 @@ npm run evals -- -e evals/experiments/anthropicSFD.json
   `failedAttempts` when there were any
 - an engine that throws instead of returning `{err}` is treated the same way, rather than taking down
   the whole run
+- an app that cannot be reached, answers with an error, breaks the protocol (no `reply` or no sd-json
+  `model`) or takes longer than `turnTimeoutMs` on one turn produces an errored generation too, and
+  goes through the same retries. The sd-ai bridge stops an agent turn the harness has given up on,
+  so a retry does not pay for the abandoned turn as well
 - a successful run clears both the in-progress file and any `_errors.json` left by the run it resumed
 
 # Cost
@@ -264,6 +391,12 @@ npm run evals -- -e evals/experiments/anthropicSFD.json
 - the figure is the **whole** price of the response, however deep the work went:
     - a plain engine's own LLM call
     - an agent engine's conversation turns **plus** every engine it drives through a tool
+    - the harness's own calls during the test (the scripted user's router), also kept apart in
+      `cost.harness` (same shape) when there were any
+- an app reports each turn's cost in its response (the sd-ai bridge measures it with
+  `utilities/costAccounting.js`); a turn that reports none counts as an unpriced call, so the total
+  is marked as a lower bound. A config with `costReportPort` also charges each turn what its
+  app's AI service reported (see "Running against an application")
 - a per-engine-config table prints at the end of a run and is written to `<experiment>_cost.csv`
 - `verbose: 2` prints the cost of each test as it finishes
 
@@ -285,7 +418,7 @@ npm run evals -- -e evals/experiments/anthropicSFD.json
 - many engines run via 3rd-party LLM providers who are aggressive about rate limiting
 - we allow 3 parameters in `limits` for slowing the execution of evals for a given engine config:
     - `tokensPerMinute`: total number of tokens (input + output + reasoning) across all requests to an engine config in a 1 minute period
-    - `requestsPerMinute`: number of times your engine's `generate` will be called in a 1 minute period
+    - `requestsPerMinute`: number of tests started against an engine config in a 1 minute period (a multi-turn test counts once)
     - `baselineTokenUsage`: a fixed constant to be added to the total number of tokens in the (prompt + current model + additional parameters)
         - this is used to account for the fact that we can't reliably determine at test time:
             - How many additional input tokens will be used by a specific engine

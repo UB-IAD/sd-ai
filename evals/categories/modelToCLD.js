@@ -305,7 +305,7 @@ export const evaluate = function(generatedResponse, expectations) {
         case 'readFile': {
             // A document search reaches only uploaded files; a file read counts only when it read
             // the upload itself (uploads live under the session's rag/<fileId>/ directory).
-            if (!readUpload(generatedResponse?.toolLog)) {
+            if (!readUpload(generatedResponse?.toolLog, generatedResponse?.attachments)) {
                 failures.push({ type: 'Uploaded file not read', details: `The tool log shows no search_documents call and no read of the uploaded "${expectations.fileName}", so the CLD was not built from it.` });
             }
             break;

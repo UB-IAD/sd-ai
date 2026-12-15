@@ -3,13 +3,42 @@ import {
   TOKENS_PER_MINUTE,
   REQUESTS_PER_MINUTE,
   applyDefaultLimits,
+  withDefaultLaunch,
   loadCategoryTests,
   buildTestEntry,
   loadTestsForEngine,
   createEngineBackoff,
+  unknownFilterNames,
+  isTestLevelError,
+  isDeclaredTestFailure,
+  createConcurrencyLimit,
+  addSpend,
+  costRow,
 } from '../../evals/runHelpers.js';
 
 describe('Run Helpers', () => {
+  describe('withDefaultLaunch', () => {
+    it('launches an engine config that says nowhere through the sd-ai bridge', () => {
+      expect(withDefaultLaunch({ engine: 'quantitative', additionalParameters: { underlyingModel: 'm' } })).toEqual({
+        engine: 'quantitative',
+        additionalParameters: { underlyingModel: 'm' },
+        launch: 'node evals/bridges/sd-ai/server.js --port {port} --engine quantitative'
+      });
+    });
+
+    it('leaves a config with its own launch command or url alone', () => {
+      const launched = { engine: 'someApp', launch: 'some-app --port {port}' };
+      const running = { engine: 'someApp', url: 'http://127.0.0.1:7777' };
+      expect(withDefaultLaunch(launched)).toBe(launched);
+      expect(withDefaultLaunch(running)).toBe(running);
+    });
+
+    it('leaves a config with no engine alone', () => {
+      const config = { additionalParameters: {} };
+      expect(withDefaultLaunch(config)).toBe(config);
+    });
+  });
+
   describe('applyDefaultLimits', () => {
     it('should apply all defaults when limits is missing', () => {
       const engineConfig = {};
@@ -102,6 +131,18 @@ describe('Run Helpers', () => {
       const result = loadCategoryTests(groups, false);
 
       expect(result).toEqual({});
+    });
+
+    it('should select named tests within groups from an object filter', () => {
+      const groups = {
+        groupA: [{ name: 'a1' }, { name: 'a2' }],
+        groupB: [{ name: 'b1' }],
+        groupC: [{ name: 'c1' }],
+      };
+
+      const result = loadCategoryTests(groups, { groupA: ['a2'], groupB: true, groupC: false });
+
+      expect(result).toEqual({ groupA: [{ name: 'a2' }], groupB: [{ name: 'b1' }] });
     });
 
     it('should filter groups by array list of group names', () => {
@@ -328,6 +369,108 @@ describe('Run Helpers', () => {
       backoff.hold('engine-a', 30);
       await backoff.wait('engine-a');
       expect(await elapsed(() => backoff.wait('engine-a'))).toBeLessThan(20);
+    });
+  });
+
+  describe('unknownFilterNames', () => {
+    const groups = { groupA: [{ name: 'a1' }, { name: 'a2' }], groupB: [{ name: 'b1' }] };
+
+    it('names nothing for a whole-category filter', () => {
+      expect(unknownFilterNames(groups, true)).toEqual([]);
+      expect(unknownFilterNames(groups, false)).toEqual([]);
+    });
+
+    it('names the tests and groups an object filter asks for that do not exist', () => {
+      expect(unknownFilterNames(groups, { groupA: ['a2', 'a3'], groupB: true, groupZ: true, groupY: false }))
+        .toEqual(['groupA / a3', 'groupZ']);
+    });
+
+    it('names the groups an array filter asks for that do not exist', () => {
+      expect(unknownFilterNames(groups, ['groupA', 'groupNonexistent'])).toEqual(['groupNonexistent']);
+    });
+  });
+
+  describe('test-level errors', () => {
+    const PREFIXES = ['SDCodeError'];
+
+    it('an error the app scoped to the test is test-level and never retried', () => {
+      const response = { err: 'could not read the model', errScope: 'test' };
+      expect(isDeclaredTestFailure(response)).toBe(true);
+      expect(isTestLevelError(response, PREFIXES)).toBe(true);
+    });
+
+    it('a known prefix is test-level but still retried; anything else stops the config', () => {
+      expect(isDeclaredTestFailure({ err: 'SDCodeError: x' })).toBe(false);
+      expect(isTestLevelError({ err: 'SDCodeError: x' }, PREFIXES)).toBe(true);
+      expect(isTestLevelError({ err: 'HTTP 503 overloaded' }, PREFIXES)).toBe(false);
+      expect(isDeclaredTestFailure({ err: 'x', errScope: 'all' })).toBe(false);
+    });
+  });
+
+  describe('createConcurrencyLimit', () => {
+    const track = () => {
+      const state = { running: 0, peak: 0 };
+      state.task = async () => {
+        state.running += 1;
+        state.peak = Math.max(state.peak, state.running);
+        await new Promise((r) => setTimeout(r, 10));
+        state.running -= 1;
+        return 'done';
+      };
+      return state;
+    };
+
+    it('holds at most max tasks at once, and runs them all', async () => {
+      const limit = createConcurrencyLimit(2);
+      const state = track();
+      const results = await Promise.all(Array.from({ length: 7 }, () => limit.run(state.task)));
+      expect(results).toEqual(Array(7).fill('done'));
+      expect(state.peak).toBe(2);
+    });
+
+    it('a single-session app gets one session at a time, even when a task fails', async () => {
+      const limit = createConcurrencyLimit(1);
+      const state = track();
+      const failing = limit.run(async () => { throw new Error('boom'); });
+      const rest = Array.from({ length: 3 }, () => limit.run(state.task));
+      await expect(failing).rejects.toThrow('boom');
+      await Promise.all(rest);
+      expect(state.peak).toBe(1);
+    });
+
+    it('without a limit, everything runs at once', async () => {
+      const state = track();
+      const limit = createConcurrencyLimit(undefined);
+      await Promise.all(Array.from({ length: 5 }, () => limit.run(state.task)));
+      expect(state.peak).toBe(5);
+    });
+
+    it('refuses a limit that is not a positive integer', () => {
+      expect(() => createConcurrencyLimit(0)).toThrow(/maxConcurrentSessions/);
+      expect(() => createConcurrencyLimit(1.5)).toThrow(/maxConcurrentSessions/);
+    });
+  });
+
+  describe('cost rows', () => {
+    const empty = () => ({ totalCost: 0, calls: 0, unpricedCalls: 0, byModel: {} });
+
+    it('keeps the harness\'s own spend in the totals and also apart', () => {
+      const spend = empty();
+      const router = { totalCost: 0.01, calls: 1, unpricedCalls: 0, byModel: { 'anthropic/haiku': { calls: 1, cost: 0.01, unpricedCalls: 0 } } };
+      addSpend(spend, { totalCost: 0.5, calls: 2, unpricedCalls: 0, byModel: { 'claude/opus': { calls: 2, cost: 0.5, unpricedCalls: 0 } } });
+      addSpend(spend, { ...router, harness: router });
+      const row = costRow(spend, false, 0);
+      expect(row.total).toBeCloseTo(0.51);
+      expect(row.calls).toBe(3);
+      expect(Object.keys(row.byModel).sort()).toEqual(['anthropic/haiku', 'claude/opus']);
+      expect(row.harness).toEqual({ total: 0.01, calls: 1, unpricedCalls: 0, byModel: { 'anthropic/haiku': { calls: 1, cost: 0.01, unpricedCalls: 0 } } });
+      expect(row.failedAttempts).toBeUndefined();
+    });
+
+    it('a row with no harness spend has the shape it always had', () => {
+      const spend = empty();
+      addSpend(spend, { totalCost: 0.2, calls: 1, unpricedCalls: 0, byModel: {}, harness: empty() });
+      expect(Object.keys(costRow(spend, true, 2)).sort()).toEqual(['byModel', 'calls', 'failedAttempts', 'reusedGeneration', 'total', 'unpricedCalls']);
     });
   });
 });

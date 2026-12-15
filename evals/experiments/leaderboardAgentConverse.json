@@ -2,6 +2,7 @@
     "engineConfigs": {
         "merlin-agent-sonnet-5-5": {
             "engine": "test-agent-converse",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "merlin",
                 "agentMode": "sdk",
@@ -27,6 +28,7 @@
         },
         "merlin-agent-opus-5-5": {
             "engine": "test-agent-converse",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "merlin",
                 "agentMode": "sdk",
@@ -52,6 +54,7 @@
         },
         "socrates-agent-sonnet-5-5": {
             "engine": "test-agent-converse",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "socrates",
                 "provider": "anthropic",
@@ -76,6 +79,7 @@
         },
         "socrates-agent-opus-5-5": {
             "engine": "test-agent-converse",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "socrates",
                 "provider": "anthropic",

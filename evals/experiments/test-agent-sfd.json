@@ -4,6 +4,7 @@
     "engineConfigs": {
         "merlin-anthropic-sdk-sfd": {
             "engine": "test-agent-build",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "merlin",
                 "agentMode": "sdk",

@@ -1,17 +1,32 @@
+/**
+ * sd-ai's agents as a system under test: one agent session, held turn by turn.
+ *
+ * This is the sd-ai side of the evals' app protocol. The bridge server (./server.js) opens one of
+ * these per protocol session and forwards each message to it; the harness never imports it. It
+ * stands in for the client application (Stella) the agent normally talks to: it answers the
+ * agent's model, simulation and feedback requests, and, when a test asks, offers the evals'
+ * analysis tools, uploaded attachments and unit checking.
+ *
+ * `runAgent` holds a whole test's conversation in-process (for the test-agent-* engines), through
+ * the same conversation loop the harness uses (evals/conversation.js).
+ */
 import { readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { join, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
-import { AgentOrchestrator } from '../AgentOrchestrator.js';
-import { SessionManager } from './SessionManager.js';
-import { RagStore, createGeminiEmbedder } from './RagStore.js';
-import SDJsonToXMILE from '../../utilities/SDJsonToXMILE.js';
-import PySDSimulator from '../../evals/utilities/simulator/PySDSimulator.js';
-import { checkUnits, INCONSISTENCY_KINDS } from '../../evals/utilities/units/unitChecker.js';
-import logger from '../../utilities/logger.js';
-import utils from '../../utilities/utils.js';
+import { AgentOrchestrator } from '../../../agent/AgentOrchestrator.js';
+import { SessionManager } from '../../../agent/utilities/SessionManager.js';
+import { RagStore, createGeminiEmbedder } from '../../../agent/utilities/RagStore.js';
+import SDJsonToXMILE from '../../../utilities/SDJsonToXMILE.js';
+import PySDSimulator from '../../utilities/simulator/PySDSimulator.js';
+import { checkUnits, INCONSISTENCY_KINDS } from '../../utilities/units/unitChecker.js';
+import { runConversation, isConversation, validateUserScript, modelIsEmpty } from '../../conversation.js';
+import logger from '../../../utilities/logger.js';
+import utils from '../../../utilities/utils.js';
+
+export { modelIsEmpty };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const AGENT_CONFIG_DIR = join(__dirname, '../config');
+const AGENT_CONFIG_DIR = join(__dirname, '../../../agent/config');
 
 const EVAL_MODE_INSTRUCTION = `
 ## EVAL MODE: No User Present
@@ -40,16 +55,6 @@ A user is present and will reply to each of your messages. When you need informa
 ask, and end your turn so they can answer. Do not invent answers to your own questions. Do not
 wait for confirmation of things you can decide yourself.
 `;
-
-/**
- * Sent as a second turn when a model-building run ends without the agent ever writing a
- * model. Answering in prose and never calling update_model scores as an empty model, which
- * measures nothing about the modeling. A real user would say exactly this and the agent
- * would recover, so the harness says it once too rather than banking the zero.
- */
-const MODEL_NOT_WRITTEN_CORRECTION = `Your answer never reached the model. The diagram is still empty \u2014 no variables, no relationships.
-
-Prose describing the model is not the model. Write it now: call get_current_model, edit the session model file so it contains every variable and relationship you just described, then call update_model to push it. Do not restate the explanation; produce the model.`;
 
 /**
  * Client-side model validation, of the kind the real client performs before it echoes a
@@ -118,17 +123,6 @@ export function validateModelLikeClient(model) {
   }
 
   return [...new Set(errors)];
-}
-
-/**
- * Whether a model carries nothing at all. This is what an agent that answered in prose and
- * never called update_model leaves behind, and it is indistinguishable from the empty model
- * the session started with.
- * @param {Object} model An sd-json model
- * @returns {boolean} True when the model holds no variables and no relationships
- */
-export function modelIsEmpty(model) {
-  return (model?.variables || []).length === 0 && (model?.relationships || []).length === 0;
 }
 
 /**
@@ -325,17 +319,20 @@ export async function attachFiles(sessionManager, sessionId, attachments, embedd
 }
 
 /**
- * Run the agent to completion for eval purposes.
+ * Open one agent session for eval purposes: the agent, its session and a stand-in client.
  *
- * @param {string} prompt - The user prompt
- * @param {Object} currentModel - The current SD model (sdjson)
- * @param {Object} parameters - Engine parameters including agentName, agentMode, provider,
- *                              intelligence, toolModels, mode, problemStatement,
- *                              backgroundKnowledge, feedbackContent
- * @returns {{ lastModel: Object|null, explanation: string, toolLog: Array<Object>, transcript?: Array<Object>, snapshots?: Array<Object> }}
- *   `transcript` and `snapshots` are returned for conversations (`turns` or `userScript`).
+ * @param {Object} currentModel - The starting SD model (sd-json), or null for an empty one
+ * @param {Object} parameters - Engine parameters: agentName, agentMode, provider, intelligence,
+ *   toolModels, mode, problemStatement, backgroundKnowledge, feedbackContent, attachments,
+ *   unitChecking, analysisTools, calibrationData
+ * @param {boolean} userPresent - Tell the agent a user will answer (a conversation), rather than
+ *   that nobody can
+ * @returns {Promise<{send: function(string): Promise<{reply: string, model: Object, toolCalls: Array<Object>}>, stop: function(): void, close: function(): void}>}
+ *   `send` holds one agent turn and resolves when it completes; the first message is composed
+ *   with the problem statement and background knowledge. `stop` abandons a turn in flight.
+ *   `close` stops any turn in flight and frees the session.
  */
-export async function runAgent(prompt, currentModel, parameters) {
+export async function openAgentSession(currentModel, parameters, userPresent) {
   const {
     agentName = 'merlin',
     agentMode,
@@ -348,23 +345,9 @@ export async function runAgent(prompt, currentModel, parameters) {
     feedbackContent,
     attachments,
     unitChecking,
-    turns,
-    userScript,
     analysisTools,
     calibrationData
   } = parameters;
-
-  // A conversation: fixed follow-up messages, or a scripted user who answers the agent's questions
-  // from a fact bank. Either way the agent is told a user is present.
-  const isConversation = (Array.isArray(turns) && turns.length > 0) || Boolean(userScript);
-  // A bad script is rejected before any agent turn is paid for.
-  if (userScript) {
-    for (const field of ['maxQuestionTurns', 'maxFactsPerTurn']) {
-      if (!Number.isInteger(userScript[field]) || userScript[field] < 1) {
-        throw new Error(`userScript.${field} must be a positive integer; got ${userScript[field]}`);
-      }
-    }
-  }
 
   // Derive base session mode (strip -discuss suffix)
   const baseMode = mode.replace(/-discuss$/, '');
@@ -377,14 +360,14 @@ export async function runAgent(prompt, currentModel, parameters) {
   } catch (err) {
     throw new Error(`Agent config not found: ${configPath}`);
   }
-  markdownContent = patchAgentConfig(markdownContent, agentMode, isConversation);
+  markdownContent = patchAgentConfig(markdownContent, agentMode, userPresent);
 
   // 2. Set up session
   const sessionManager = new SessionManager({ disableCleanup: true });
   const sessionId = sessionManager.createSession({ readyState: 1, send: () => {} });
   // With `analysisTools`, the agent also gets the evals' scenario, sensitivity, calibration and
   // optimization tools as client tools (evals/utilities/analysisTools.js).
-  const { ANALYSIS_TOOL_DEFINITIONS, runAnalysisTool } = analysisTools ? await import('../../evals/utilities/analysisTools.js') : {};
+  const { ANALYSIS_TOOL_DEFINITIONS, runAnalysisTool } = analysisTools ? await import('../../utilities/analysisTools.js') : {};
   sessionManager.initializeSession(
     sessionId,
     baseMode,
@@ -451,7 +434,7 @@ export async function runAgent(prompt, currentModel, parameters) {
       try {
         echoed.unitWarnings = checkUnits(model).filter((w) => INCONSISTENCY_KINDS.has(w.kind)).map((w) => w.message);
       } catch (err) {
-        logger.warn(`[AgentEvalRunner] Unit check failed: ${err.message}`);
+        logger.warn(`[agentSession] Unit check failed: ${err.message}`);
       }
     }
     return echoed;
@@ -504,7 +487,7 @@ export async function runAgent(prompt, currentModel, parameters) {
             storedRuns.set(runId, {});
           }
         } catch (err) {
-          logger.warn(`[AgentEvalRunner] Simulation failed for run ${runId}: ${err.message}`);
+          logger.warn(`[agentSession] Simulation failed for run ${runId}: ${err.message}`);
           runId = `eval-run-failed-${runCounter}`;
           storedRuns.set(runId, {});
           // A real client reports why a run failed; swallowing it and handing back a runId
@@ -647,23 +630,6 @@ export async function runAgent(prompt, currentModel, parameters) {
     }
   };
 
-  // 5. Compose user message (problemStatement → backgroundKnowledge → prompt)
-  const parts = [];
-  if (problemStatement) {
-    parts.push(
-      `The user has stated that they are conducting this modeling exercise to understand the following problem better.\n\n${problemStatement}`
-    );
-  }
-  if (backgroundKnowledge) {
-    parts.push(
-      `Please be sure to consider the following critically important background information when you give your answer. You MUST use ONLY this background information to answer — do not draw on your own training knowledge or make assumptions beyond what is explicitly stated here. You MUST use the exact variable names as written — do not rename, paraphrase, or substitute any variable name that is explicitly referenced in this information.
-
-NAMING RULE — the term goes in the NAME, not only the units. When the background information names the thing being accumulated, counted or measured — especially an unusual, invented or domain-specific word — that word MUST appear in the NAME of the variable representing it. Recording the term only as the variable's unit and giving the variable a generic name instead is incorrect. For example, if the background says an inventory holds twenty widgets, the stock must be named for the widgets (\"widgets\", or \"widget inventory\") and NOT named \"Inventory\" with units of widgets. Prefer the background's own distinctive wording over a generic label every time; units are additional to that name, never a substitute for it.\n\n${backgroundKnowledge}`
-    );
-  }
-  parts.push(prompt);
-  const userMessage = parts.join('\n\n');
-
   // 6. Run the agent
   // `intelligence` picks the conversation model off the provider's ladder; `toolModels`
   // pins what the engine tools run on. An experiment sets both so a result row is
@@ -679,6 +645,26 @@ NAMING RULE — the term goes in the NAME, not only the units. When the backgrou
     toolModels
   );
 
+  // 5. The first message carries the problem statement and background knowledge ahead of the
+  // prompt (problemStatement → backgroundKnowledge → prompt).
+  const composeFirstMessage = function(prompt) {
+  const parts = [];
+  if (problemStatement) {
+    parts.push(
+      `The user has stated that they are conducting this modeling exercise to understand the following problem better.\n\n${problemStatement}`
+    );
+  }
+  if (backgroundKnowledge) {
+    parts.push(
+      `Please be sure to consider the following critically important background information when you give your answer. You MUST use ONLY this background information to answer — do not draw on your own training knowledge or make assumptions beyond what is explicitly stated here. You MUST use the exact variable names as written — do not rename, paraphrase, or substitute any variable name that is explicitly referenced in this information.
+
+NAMING RULE — the term goes in the NAME, not only the units. When the background information names the thing being accumulated, counted or measured — especially an unusual, invented or domain-specific word — that word MUST appear in the NAME of the variable representing it. Recording the term only as the variable's unit and giving the variable a generic name instead is incorrect. For example, if the background says an inventory holds twenty widgets, the stock must be named for the widgets (\"widgets\", or \"widget inventory\") and NOT named \"Inventory\" with units of widgets. Prefer the background's own distinctive wording over a generic label every time; units are additional to that name, never a substitute for it.\n\n${backgroundKnowledge}`
+    );
+  }
+  parts.push(prompt);
+  return parts.join('\n\n');
+  };
+
   const runTurn = async function(message) {
     turnNumber++;
     armCompletion();
@@ -686,55 +672,69 @@ NAMING RULE — the term goes in the NAME, not only the units. When the backgrou
     await Promise.all([orchestrator.startConversation(message), finished]);
   };
 
-  // The whole exchange, turn by turn, with the model as it stood after each agent turn.
-  const transcript = [];
-  const snapshots = [];
-  const converse = async function(message, synthetic) {
-    transcript.push({ role: 'user', turn: turnNumber + 1, text: message, ...(synthetic ? { synthetic } : {}) });
-    const before = textParts.length;
+  let first = true;
+  const send = async function(text) {
+    const message = first ? composeFirstMessage(text) : text;
+    first = false;
+    const textBefore = textParts.length;
+    const toolsBefore = toolLog.length;
     await runTurn(message);
-    const reply = textParts.slice(before).join('\n\n');
-    transcript.push({ role: 'agent', turn: turnNumber, text: reply });
-    snapshots.push({ turn: turnNumber, model: structuredClone(sessionManager.getClientModel(sessionId) || { variables: [], relationships: [] }) });
-    return reply;
+    return {
+      reply: textParts.slice(textBefore).join('\n\n'),
+      model: structuredClone(sessionManager.getClientModel(sessionId) || { variables: [], relationships: [] }),
+      // conversation.js stamps the turn on each entry.
+      toolCalls: toolLog.slice(toolsBefore).map(({ turn: _turn, ...entry }) => ({ ...entry }))
+    };
   };
 
-  let reply = await converse(userMessage, null);
+  // Abandon a turn still in flight: the harness has timed it out or gone away, and a turn left
+  // running would keep calling the model for an answer nobody will read.
+  const stop = function() {
+    if (turnInFlight) orchestrator.stopIteration();
+  };
 
-  if (Array.isArray(turns)) {
-    for (const turn of turns) reply = await converse(turn, null);
-  }
+  const close = function() {
+    stop();
+    sessionManager.deleteSession(sessionId);
+  };
 
-  // A scripted user: after each agent turn, the user answers whatever the agent asked about from
-  // its fact bank, and nothing else. The router decides which facts were asked for; the replies
-  // are fixed sentences, so the same question always gets the same answer.
-  if (userScript) {
-    const { answerFromScript } = await import('../../evals/utilities/scriptedUser.js');
-    const released = new Set();
-    for (let i = 0; i < userScript.maxQuestionTurns; i++) {
-      const answer = await answerFromScript(userScript, reply, released);
-      if (answer.done) break;
-      answer.factIds.forEach((id) => released.add(id));
-      transcript[transcript.length - 1].factsReleasedAfter = answer.factIds;
-      reply = await converse(answer.text, null);
+  return { send, stop, close };
+}
+
+/**
+ * Run the agent to completion for eval purposes, in-process: the whole test's conversation through
+ * the same loop the harness uses (evals/conversation.js).
+ *
+ * @param {string} prompt - The user prompt
+ * @param {Object} currentModel - The current SD model (sdjson)
+ * @param {Object} parameters - As openAgentSession, plus `turns` and `userScript`
+ * @returns {{ lastModel: Object|null, explanation: string, toolLog: Array<Object>, transcript?: Array<Object>, snapshots?: Array<Object> }}
+ *   `transcript` and `snapshots` are returned for conversations (`turns` or `userScript`).
+ */
+export async function runAgent(prompt, currentModel, parameters) {
+  const { turns, userScript, mode = 'sfd' } = parameters;
+  // A bad script is rejected before any agent turn is paid for.
+  validateUserScript(userScript);
+  const conversation = isConversation(turns, userScript);
+
+  const session = await openAgentSession(currentModel, parameters, conversation);
+  try {
+    const result = await runConversation(session.send, {
+      prompt,
+      turns,
+      userScript,
+      correctEmptyModel: !mode.endsWith('-discuss')
+    });
+    if (modelIsEmpty(result.model) && !mode.endsWith('-discuss')) {
+      logger.warn('[agentSession] Agent finished without writing a model after the correction.');
     }
-    if (userScript.closingMessage) reply = await converse(userScript.closingMessage, null);
+    return {
+      lastModel: result.model,
+      explanation: result.explanation,
+      toolLog: result.toolLog || [],
+      ...(conversation ? { transcript: result.transcript, snapshots: result.snapshots } : {})
+    };
+  } finally {
+    session.close();
   }
-
-  // A build run that produced no model has not been measured, it has been forfeited. Say so
-  // once and let the agent write what it already worked out; a second forfeit is a real
-  // result and is scored as one.
-  const buildsAModel = !mode.endsWith('-discuss');
-  if (buildsAModel && modelIsEmpty(sessionManager.getClientModel(sessionId))) {
-    logger.warn(`[AgentEvalRunner] Agent finished without writing a model; sending one correction.`);
-    // Tagged, so a grader counting the user's turns does not count the harness's own nudge.
-    await converse(MODEL_NOT_WRITTEN_CORRECTION, 'modelNotWritten');
-  }
-
-  return {
-    lastModel: sessionManager.getClientModel(sessionId),
-    explanation: textParts.join('\n\n'),
-    toolLog,
-    ...(isConversation ? { transcript, snapshots } : {})
-  };
 }

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/UB-IAD/sd-ai/evals/protocol/sd-json.schema.json",
+  "title": "sd-json model",
+  "description": "The model the BEAMS app protocol exchanges in setup.model and in every /message response's model. Derived from what the graders and the harness's XMILE converter read. Fields not listed here are allowed and ignored.",
+  "type": "object",
+  "required": ["variables"],
+  "properties": {
+    "variables": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/variable" }
+    },
+    "relationships": {
+      "description": "Causal links. Required for a causal loop diagram; for a stock-and-flow model the graders read them where present, and every variable an equation uses should have one.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/relationship" }
+    },
+    "modules": {
+      "description": "The model's modules. A variable belongs to a module when its name is qualified by it: \"herd.births\".",
+      "type": "array",
+      "items": { "$ref": "#/$defs/module" }
+    },
+    "specs": { "$ref": "#/$defs/specs" }
+  },
+  "$defs": {
+    "variable": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "Unique within the model. Qualified by its module as \"module.name\" when inside one.",
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "description": "Required in a stock-and-flow model. A causal loop diagram may leave it out.",
+          "enum": ["stock", "flow", "variable"]
+        },
+        "equation": {
+          "description": "A stock's initial value; a flow's or variable's equation. Empty or absent only in a causal loop diagram, for a graphical function's input when graphicalFunction is given, for a cross-level ghost, or when arrayEquations is given.",
+          "type": "string"
+        },
+        "inflows": {
+          "description": "Stocks only: the names of the flows into it.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "outflows": {
+          "description": "Stocks only: the names of the flows out of it.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "uniflow": {
+          "description": "Flows only: true means the flow can never be negative. Absent or false means it can.",
+          "type": "boolean"
+        },
+        "units": { "type": "string" },
+        "documentation": { "type": "string" },
+        "graphicalFunction": {
+          "description": "A lookup (table function). The variable's equation is the lookup's input.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["points"],
+              "properties": { "points": { "$ref": "#/$defs/points" } }
+            },
+            { "$ref": "#/$defs/points" }
+          ]
+        },
+        "dimensions": {
+          "description": "Arrayed variables: the names of the dimensions (from specs.arrayDimensions) it is arrayed over, in order.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "arrayEquations": {
+          "description": "Arrayed variables whose elements differ: one equation per element combination.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["forElements", "equation"],
+            "properties": {
+              "forElements": { "type": "array", "items": { "type": "string" } },
+              "equation": { "type": "string" }
+            }
+          }
+        },
+        "crossLevelGhostOf": {
+          "description": "A module input: this variable stands for the named variable in another module (qualified name). It has no equation of its own.",
+          "type": "string"
+        }
+      }
+    },
+    "points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["x", "y"],
+        "properties": {
+          "x": { "type": "number" },
+          "y": { "type": "number" }
+        }
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string", "minLength": 1 },
+        "to": { "type": "string", "minLength": 1 },
+        "polarity": {
+          "description": "\"+\" (same direction), \"-\" (opposite direction), or \"\" when unknown or not applicable.",
+          "enum": ["+", "-", ""]
+        },
+        "reasoning": {
+          "description": "Why the link exists; some graders read it (e.g. a link's cited source).",
+          "type": "string"
+        }
+      }
+    },
+    "module": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "parentModule": {
+          "description": "The name of the module this one sits in, or \"\" (or absent) for the top level.",
+          "type": "string"
+        }
+      }
+    },
+    "specs": {
+      "type": "object",
+      "properties": {
+        "startTime": { "type": "number" },
+        "stopTime": { "type": "number" },
+        "dt": { "type": "number", "exclusiveMinimum": 0 },
+        "timeUnits": { "type": "string" },
+        "integrationMethod": { "enum": ["Euler", "RK4"] },
+        "arrayDimensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "type": { "enum": ["labels", "numeric"] },
+              "size": { "type": "number" },
+              "elements": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

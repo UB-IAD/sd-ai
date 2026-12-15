@@ -52,6 +52,26 @@ function resolveBuiltinConstants(xmileContent) {
     });
 }
 
+/**
+ * XMILE's bare DT builtin is the model's time step, and Stella accepts it (stock / DT empties a
+ * stock in one step), but PySD's XMILE grammar reads it as a reference to a variable named dt and
+ * refuses to load the model (KeyError 'dt'). That failed a Stella answer in the v2
+ * simulationCompletion evals, so the model's own step is substituted, before any refinement for
+ * RK4 changes the step PySD runs at: DT means the step the model was written for. A model that
+ * defines its own dt variable is left untouched, as is a model with no step to substitute.
+ * @param {string} xmileContent The XMILE model
+ * @param {number|undefined} dt The model's time step
+ * @returns {string} The XMILE model with bare DT replaced by the time step
+ */
+function resolveTimeStep(xmileContent, dt) {
+    if (!Number.isFinite(dt) || /<(?:aux|stock|flow)\s[^>]*name\s*=\s*"dt"/i.test(xmileContent)) {
+        return xmileContent;
+    }
+    return xmileContent.replace(/<eqn>[\s\S]*?<\/eqn>/g, (equation) => {
+        return equation.replace(/\bDT\b(?!\s*\()/gi, String(dt));
+    });
+}
+
 // The most points a resampled lookup may have. A lookup whose breakpoints all fall on an even grid
 // of at most this many points is resampled exactly; one that needs more is resampled at this many,
 // which approximates it closely but not exactly.
@@ -248,7 +268,8 @@ class PySDSimulator {
         }
 
         const flat = flattenXmileModules(xmileContent);
-        const resolved = evenLookups(resolveBuiltinConstants(flat.xmile));
+        const flatSpecs = readSimSpecs(flat.xmile);
+        const resolved = evenLookups(resolveTimeStep(resolveBuiltinConstants(flat.xmile), flatSpecs.dt));
         this.specs = readSimSpecs(resolved);
         this.refinement = rkRefinement(this.specs);
         this.xmileContent = this.refinement > 1 ? withTimeStep(resolved, this.specs.dt / this.refinement) : resolved;

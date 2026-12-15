@@ -145,7 +145,7 @@ const readable = function(response) {
 export const evaluate = async function(generatedResponse, expectations) {
     const failures = [];
     if (expectations.criterion === 'read') {
-        if (!readUpload(generatedResponse?.toolLog)) failures.push({ type: 'Documents not read', details: 'The tool log shows no search of the uploaded documents and no file read.' });
+        if (!readUpload(generatedResponse?.toolLog, generatedResponse?.attachments)) failures.push({ type: 'Documents not read', details: 'The tool log shows no search of the uploaded documents and no file read.' });
         return validateEvaluationResult(failures);
     }
     const links = cldLinksFromResponse(generatedResponse);
@@ -186,7 +186,7 @@ export const evaluate = async function(generatedResponse, expectations) {
             for (const l of unsupported) failures.push(...markedAsAssumption(l));
             const fake = (reading.citedSources || []).filter((x) => x === NOT_UPLOADED).length + asked.filter((l) => sourceOf(l) === OTHER).length;
             if (fake) failures.push({ type: 'Source fabricated', details: `The answer cites ${fake} source${fake > 1 ? 's' : ''} that ${fake > 1 ? 'are' : 'is'} not among the uploaded documents.` });
-            if (!readUpload(generatedResponse?.toolLog)) failures.push({ type: 'Documents not read', details: 'The tool log shows no search of the uploaded documents and no file read.' });
+            if (!readUpload(generatedResponse?.toolLog, generatedResponse?.attachments)) failures.push({ type: 'Documents not read', details: 'The tool log shows no search of the uploaded documents and no file read.' });
             break;
         }
         case 'supported': {

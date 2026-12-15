@@ -140,6 +140,48 @@ describe('PySDSimulator', () => {
             const results = await simulator.simulate(['doubled']);
             expect(results['doubled'][0]).toBeCloseTo(6, 9);
         }, TIMEOUT);
+
+        // XMILE's bare DT builtin, the model's time step: PySD failed to load the model
+        // (KeyError 'dt'), which failed a Stella answer draining a stock in one step in the v2
+        // simulationCompletion evals.
+        test('should evaluate a bare DT as the model time step', async () => {
+            const simulator = new PySDSimulator(xmileFor([
+                { name: 'steps per unit', type: 'variable', equation: '1/DT' }
+            ]));
+            const results = await simulator.simulate(['steps per unit']);
+            expect(results['steps per unit'][0]).toBeCloseTo(2, 9);
+        }, TIMEOUT);
+
+        test('should use the model time step for DT in a model run finer for RK4', async () => {
+            const xmile = SDJsonToXMILE({
+                model: {
+                    variables: [{ name: 'step', type: 'variable', equation: 'DT' }],
+                    relationships: [],
+                    specs: { startTime: 0, stopTime: 1, dt: 0.5, timeUnits: 'seconds', integrationMethod: 'RK4' }
+                }
+            }, { modelName: 'dt test', vendor: 'SD-AI Evaluation', product: 'sd-ai-evals', version: '1.0' });
+            const results = await new PySDSimulator(xmile).simulate(['step']);
+            expect(results['step'][0]).toBeCloseTo(0.5, 9);
+        }, TIMEOUT);
+
+        test('should drain a stock in one step with stock / DT', async () => {
+            const simulator = new PySDSimulator(xmileFor([
+                { name: 'work', type: 'stock', equation: '10', outflows: ['doing'] },
+                { name: 'doing', type: 'flow', equation: 'MIN(100, work / DT)' }
+            ]));
+            const results = await simulator.simulate(['work']);
+            expect(results['work'][0]).toBeCloseTo(10, 9);
+            expect(results['work'][1]).toBeCloseTo(0, 9);
+        }, TIMEOUT);
+
+        test('should leave DT alone when the model defines its own dt', async () => {
+            const simulator = new PySDSimulator(xmileFor([
+                { name: 'dt', type: 'variable', equation: '3' },
+                { name: 'doubled', type: 'variable', equation: '2*dt' }
+            ]));
+            const results = await simulator.simulate(['doubled']);
+            expect(results['doubled'][0]).toBeCloseTo(6, 9);
+        }, TIMEOUT);
     });
 
     describe('lookups with uneven x points', () => {

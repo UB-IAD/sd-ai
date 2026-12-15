@@ -112,6 +112,7 @@
         },
         "merlin-anthropic-cld": {
             "engine": "test-agent-build",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "merlin",
                 "agentMode": "sdk",
@@ -126,6 +127,7 @@
         },
         "merlin-google-cld": {
             "engine": "test-agent-build",
+            "correctEmptyModel": true,
             "additionalParameters": {
                 "agentName": "merlin",
                 "agentMode": "sdk",

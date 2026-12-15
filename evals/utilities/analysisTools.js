@@ -5,7 +5,7 @@
  * In the product these come from the Stella client. Evals have no Stella, so these are the evals'
  * own versions, with their own schemas — they are not meant to match Stella's, since Stella is not
  * what is being tested. They are offered to an agent as client tools when a test sets the
- * `analysisTools` engine parameter (see AgentEvalRunner), and run on the agent's current model
+ * `analysisTools` engine parameter (see evals/bridges/sd-ai/agentSession.js), and run on the agent's current model
  * through PySD (overrides are applied to the sd-json; PySD itself is never touched).
  *
  * Every call lands in the agent's tool log with its arguments, so a category can check exactly what

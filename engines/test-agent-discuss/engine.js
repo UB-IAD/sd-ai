@@ -1,4 +1,4 @@
-import { runAgent } from '../../agent/utilities/AgentEvalRunner.js';
+import { runAgent } from '../../evals/bridges/sd-ai/agentSession.js';
 import logger from '../../utilities/logger.js';
 
 class Engine {

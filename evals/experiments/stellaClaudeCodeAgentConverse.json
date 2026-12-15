@@ -1,0 +1,30 @@
+{
+    "sequential": true,
+    "verbose": true,
+    "engineConfigs": {
+        "stella-merlin-claude-code-agent": {
+            "engine": "stella",
+            "url": "http://127.0.0.1:7777",
+            "costReportPort": 7846,
+            "turnTimeoutMs": 1800000,
+            "additionalParameters": {
+                "mode": "sfd",
+                "backend": "claude",
+                "agentName": "merlin"
+            },
+            "limits": {
+                "requestsPerMinute": 10
+            }
+        }
+    },
+    "categories": {
+        "elicitation": true,
+        "guidedCorrection": [
+            "guidedConversation",
+            "guidedConversationHeldOut"
+        ],
+        "multiplePerspectives": true,
+        "noviceCoaching": true,
+        "referenceModes": true
+    }
+}

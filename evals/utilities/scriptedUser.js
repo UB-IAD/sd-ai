@@ -18,7 +18,7 @@
  * The facts released and when are recorded on the transcript, so a category grades exactly what
  * the agent learned and how many questions it took.
  *
- * In AgentEvalRunner, fixed `turns` are sent first and the scripted user answers only from the
+ * In the conversation (evals/conversation.js), fixed `turns` are sent first and the scripted user answers only from the
  * agent's reply to the last of them; questions asked during the fixed turns go unanswered.
  *
  * @module utilities/scriptedUser

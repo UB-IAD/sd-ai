@@ -364,6 +364,38 @@ function modelsForConfig(engineConfig) {
   return [];
 }
 
+// An application run (an engine reached over the evals protocol) names no model in its
+// config: the app picks it. Two records say what actually ran, in this order:
+//   1. the app's own word: `about.model` on the response (a model id, or a list of them).
+//      `about.ai` is free text ("backend=… agent=…") and is not a model id, so it is not read.
+//   2. the models the app's turns were charged for in `cost.byModel` (what the app reported,
+//      and what an AI service reported to the harness's cost listener), keys like
+//      `claude/claude-opus-5-5`: an optional backend prefix before the model id. The harness's
+//      own spend (the scripted user's router, recorded apart in `cost.harness`) is left out:
+//      it says nothing about what the app ran.
+function modelsFromAbout(about) {
+  const model = about?.model;
+  if (typeof model === 'string' && model) return [model];
+  if (Array.isArray(model)) return model.filter((m) => typeof m === 'string' && m);
+  return [];
+}
+
+// The model id in a `cost.byModel` key: what follows the backend prefix's last '/', except for a
+// model loaded from a local path (`lmstudio//Users/…/model.gguf`), which is kept whole.
+function modelIdFromCostKey(key) {
+  const slash = key.indexOf('/');
+  if (slash !== -1 && key[slash + 1] === '/') return key.slice(slash + 1);
+  if (key.startsWith('/')) return key;
+  return key.slice(key.lastIndexOf('/') + 1);
+}
+
+function modelsFromCost(cost) {
+  const harness = cost?.harness?.byModel ?? {};
+  return Object.entries(cost?.byModel ?? {})
+    .filter(([key, per]) => (per?.calls ?? 0) > (harness[key]?.calls ?? 0) || !(key in harness))
+    .map(([key]) => modelIdFromCostKey(key));
+}
+
 // Agent runs go through a harness engine (`test-agent-build`, `test-agent-discuss`) whose
 // id is the same for every agent and every board, so the engine name cannot say which
 // agent produced a row. The config names the agent, so that is recorded here and the site
@@ -423,6 +455,13 @@ function processLeaderboard(data) {
     if (!(test.category in engineStats[engineConfigName])) {
       categories.add(test.category);
       engineStats[engineConfigName][test.category] = { passes: 0, count: 0 };
+    }
+
+    if (!modelsForConfig(test.engineConfig).length) {
+      const said = modelsFromAbout(test.generatedResponse?.about);
+      const reported = said.length ? said : modelsFromCost(test.cost);
+      const known = engineStats[engineConfigName].llmModels;
+      for (const model of reported) if (!known.includes(model)) known.push(model);
     }
 
     engineStats[engineConfigName][test.category].passes += test.pass ? 1 : 0;

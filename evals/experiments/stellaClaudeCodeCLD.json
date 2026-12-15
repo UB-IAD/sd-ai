@@ -1,0 +1,26 @@
+{
+    "sequential": true,
+    "verbose": true,
+    "engineConfigs": {
+        "stella-merlin-claude-code-cld": {
+            "engine": "stella",
+            "url": "http://127.0.0.1:7777",
+            "costReportPort": 7846,
+            "turnTimeoutMs": 1800000,
+            "additionalParameters": {
+                "mode": "cld",
+                "backend": "claude",
+                "agentName": "merlin"
+            },
+            "limits": {
+                "requestsPerMinute": 10
+            }
+        }
+    },
+    "categories": {
+        "qualitativeTranslation": true,
+        "conformance": true,
+        "qualitativeCausalReasoning": true,
+        "qualitativeIteration": true
+    }
+}
