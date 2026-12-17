@@ -9,6 +9,7 @@ import {
   BUILDERS, protocolFor, serializeManifest, fetchRegistry, loadRegistrySnapshot, loadPersonas, loadClientConfig,
   loadEngineBriefs, loadToolDefinitions, hashMissingArchives, resolveInstalls, buildAgents,
 } from './buildManifest.js';
+import { bareDownloads, repackageBareDownloads } from './repackage.js';
 
 const REFRESH_MS = 6 * 60 * 60 * 1000;
 
@@ -53,21 +54,23 @@ export async function rebuild({ live = true, registry = null } = {}) {
     logger.info(`[acp] manifest protocol ${protocol} ready: ${manifest.agents.length} agents, ${manifest.personas.length} personas, serial ${manifest.serial}`);
   }
   current = built;
-  if (notInstallable.length) hashInBackground(registry, config.installable);
+  if (notInstallable.length || bareDownloads(registry, config.installable).length) hashInBackground(registry, config.installable);
   return current;
 }
 
 /**
- * A binary agent whose registry archives carry no checksum (Antigravity) is installable only once
- * this server has hashed them: done here, after the manifest is already served, and the manifest
- * built again when it learns any -- so a vendor's new release is offered within minutes, with
- * nobody pinning hashes by hand.
+ * A binary agent whose registry archives carry no checksum is installable only once this server has
+ * hashed them, and a bare program download (Antigravity's Windows .exe) only once this server has
+ * made a zip of it: done here, after the manifest is already served, and the manifest built again
+ * when any is ready -- so a vendor's new release is offered within minutes, with nobody pinning
+ * hashes by hand.
  */
 function hashInBackground(registry, installable) {
   if (hashing) return;
   hashing = true;
-  hashMissingArchives(registry, installable, { log: message => logger.info(`[acp] ${message}`) })
-    .then(learned => (learned ? rebuild({ registry, live: true }) : null))
+  const log = message => logger.info(`[acp] ${message}`);
+  Promise.all([hashMissingArchives(registry, installable, { log }), repackageBareDownloads(registry, installable, { log })])
+    .then(([learned, made]) => (learned || made ? rebuild({ registry, live: true }) : null))
     .catch(error => logger.error(`[acp] hashing archives failed: ${error.message}`))
     .finally(() => { hashing = false; });
 }

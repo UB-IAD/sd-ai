@@ -2,7 +2,7 @@ import {
   loadEngineBriefs, buildManifest, buildAgents, normalizeClientServices, parsePersona, loadPersonas, loadRegistrySnapshot, loadClientConfig, serializeManifest,
   validCommand, validArgs, buildCompatibility, protocolFor, PROTOCOL, BUILDERS, displayName, stripVersion, binFromPackageJson,
   binaryCommand, launchByPlatform, installFor, runtimeStep, validPinnedPackage, archiveStep, npmStep, checkInstall, validTemplate, hashMissingArchives, hashArchive, forgetArchiveHashes, learnedArchiveHash, resolveExtraPackages, versionForRange, resolveNodeRuntime, resolveInstalls,
-  buildHostRuntimes, uvPythonStep, rigStep,
+  buildHostRuntimes, uvPythonStep, rigStep, isArchiveUrl, withArchiveFallbacks,
 } from '../../acp/buildManifest.js';
 
 describe('ACP manifest', () => {
@@ -171,6 +171,48 @@ describe('ACP manifest', () => {
     expect(installFor(agent, { bin: { sha256: { 'https://x.test/mac.zip': sha } } }).steps.map(s => s.kind)).toEqual(['download']);
     expect(archiveStep({ distribution: { binary: { 'darwin-aarch64': { archive: 'http://x.test/a.zip', cmd: './a', sha256: sha } } } })).toBeNull();
     expect(archiveStep({ distribution: { binary: { 'darwin-aarch64': { archive: 'https://x.test/a.zip', cmd: '../a', sha256: sha } } } })).toBeNull();
+  });
+
+  test('a download that is not an archive is never offered; a configured fallback release takes that platform', async () => {
+    forgetArchiveHashes();
+    const sha = 'b'.repeat(64);
+    const agy = { id: 'agy', name: 'Agy', version: '2.0.0', distribution: { binary: {
+      'darwin-aarch64': { archive: 'https://new.test/2.0.0/cli_mac.tar.gz', cmd: './agy', args: ['acp'], sha256: sha },
+      'windows-x86_64': { archive: 'https://new.test/2.0.0/cli_windows_x64.exe', cmd: './cli_windows_x64.exe', args: ['acp'], sha256: sha },
+    } } };
+    expect(isArchiveUrl('https://x.test/a.zip?alt=media')).toBe(true);
+    expect(isArchiveUrl('https://x.test/a.tar.gz')).toBe(true);
+    expect(isArchiveUrl('https://x.test/a.exe')).toBe(false);
+    // No fallback: Windows has no install, and the bare .exe is never downloaded to be hashed.
+    expect(Object.keys(archiveStep(agy).archives)).toEqual(['darwin-aarch64']);
+    const fetched = [];
+    const noSha = { ...agy, distribution: { binary: { 'windows-x86_64': { ...agy.distribution.binary['windows-x86_64'], sha256: undefined } } } };
+    expect(await hashMissingArchives([noSha], { agy: {} }, { hash: async url => { fetched.push(url); return sha; } })).toBe(0);
+    expect(fetched).toEqual([]);
+
+    const fallbackArchives = { 'windows-x86_64': { version: '1.5.2', archive: 'https://old.test/agy-1.5.2-win.zip', sha256: 'c'.repeat(64),
+                                                   cmd: './agy_acp_server.exe', args: [] } };
+    const { agents } = buildAgents([agy], {}, undefined, { installable: { agy: { fallbackArchives } } });
+    const entry = agents[0];
+    expect(entry.command).toBe('agy');
+    expect(entry.args).toEqual(['acp']);
+    expect(entry.commandByPlatform).toEqual({ windows: 'agy_acp_server' });
+    expect(entry.argsByPlatform).toEqual({ windows: [] });
+    expect(entry.install.steps).toEqual([{ kind: 'download', label: 'Agy 2.0.0 (from new.test)', into: 'agent',
+      archives: {
+        'darwin-aarch64': { url: 'https://new.test/2.0.0/cli_mac.tar.gz', sha256: sha, bin: '' },
+        'windows-x86_64': { url: 'https://old.test/agy-1.5.2-win.zip', sha256: 'c'.repeat(64), bin: '' },
+      },
+      byPlatform: { windows: { label: 'Agy 1.5.2 (from old.test)' } } }]);
+    // Once the registry's Windows download is an archive again, the fallback is not used.
+    const fixed = structuredClone(agy);
+    fixed.distribution.binary['windows-x86_64'] = { archive: 'https://new.test/2.0.0/cli_win.zip', cmd: './agy.exe', args: ['acp'], sha256: sha };
+    const later = buildAgents([fixed], {}, undefined, { installable: { agy: { fallbackArchives } } }).agents[0];
+    expect(later.install.steps[0].archives['windows-x86_64'].url).toBe('https://new.test/2.0.0/cli_win.zip');
+    expect(later.install.steps[0].byPlatform).toBeUndefined();
+    // A fallback that is not itself an archive with a checksum is a mistake in this repo.
+    expect(() => withArchiveFallbacks(agy, { fallbackArchives: { 'windows-x86_64': { ...fallbackArchives['windows-x86_64'], archive: 'https://old.test/a.exe' } } })).toThrow();
+    forgetArchiveHashes();
   });
 
   test('a binary agent whose archives carry no checksum stays installable across releases: the server hashes them', async () => {

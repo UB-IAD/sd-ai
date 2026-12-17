@@ -23,6 +23,7 @@ import { createHash } from 'crypto';
 import { tmpdir } from 'os';
 import { join, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
+import { isArchiveUrl, repackaged, repackagedUrl, repackageBareDownloads } from './repackage.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = join(HERE, '..');
@@ -136,6 +137,49 @@ const BINARY_TARGETS = {
   windows: ['windows-x86_64', 'windows-aarch64'],
   linux: ['linux-x86_64', 'linux-aarch64'],
 };
+
+// A download that is the program itself (Antigravity 1.5.32's Windows build is a bare .exe) is not an
+// archive: clients unpack with tar, which refuses it. isArchiveUrl lives with the repackaging.
+export { isArchiveUrl };
+
+/**
+ * The registry entry as this server offers it. Each binary target whose download is not an archive
+ * becomes, in order:
+ *   - the zip this server made of that very program (repackage.js; installable.<id>.repackageBareDownloads),
+ *     once it is ready -- the registry's release, cmd and args, from this server;
+ *   - else the one configured in installable.<id>.fallbackArchives.<target> -- { version, archive,
+ *     sha256, cmd, args } of an earlier release that was an archive -- installed and launched alike;
+ *   - else left as it is (archiveStep then leaves it out of the install).
+ */
+export function withArchiveFallbacks(agent, options = {}) {
+  const binary = agent.distribution?.binary;
+  const fallbacks = options.fallbackArchives || {};
+  if (!binary) return agent;
+  for (const [target, fallback] of Object.entries(fallbacks)) {
+    const where = `installable.${agent.id}.fallbackArchives.${target}`;
+    if (!Object.values(BINARY_TARGETS).flat().includes(target)) throw new Error(`${where}: unknown target`);
+    if (!fallback.archive?.startsWith('https://') || !isArchiveUrl(fallback.archive) || !SHA256.test(fallback.sha256 || '')
+        || !fallback.cmd || !fallback.version || !validArgs(fallback.args || []))
+      throw new Error(`${where}: needs version, an https archive with its sha256, cmd and plain args`);
+  }
+  const replaced = { ...binary };
+  let changed = false;
+  for (const [target, entry] of Object.entries(binary)) {
+    if (typeof entry.archive !== 'string' || isArchiveUrl(entry.archive)) continue;
+    const zip = options.repackageBareDownloads ? repackaged(entry.archive) : undefined;
+    const fallback = fallbacks[target];
+    if (zip) {
+      replaced[target] = { ...entry, archive: repackagedUrl(zip.sourceSha, zip.name), sha256: zip.sha256, cmd: `./${zip.name}` };
+    } else if (fallback) {
+      replaced[target] = { archive: fallback.archive, sha256: fallback.sha256, cmd: fallback.cmd, args: fallback.args || [],
+                           version: fallback.version };
+    } else {
+      continue;
+    }
+    changed = true;
+  }
+  return changed ? { ...agent, distribution: { ...agent.distribution, binary: replaced } } : agent;
+}
 
 /**
  * A binary entry's executable and arguments on each platform where they differ from the mac ones, e.g.
@@ -333,14 +377,25 @@ export function archiveStep(agent, pinned = {}) {
     const sha256 = binary.sha256 || pinned[url] || learned;
     const parts = (binary.cmd || '').replace(/\\/g, '/').split('/').filter(p => p && p !== '.');
     const bin = parts.slice(0, -1).join('/');
-    if (typeof url !== 'string' || !url.startsWith('https://') || !SHA256.test(sha256 || '')) continue;
+    if (typeof url !== 'string' || !url.startsWith('https://') || !isArchiveUrl(url) || !SHA256.test(sha256 || '')) continue;
     if (!parts.length || !SAFE_RELATIVE_DIR.test(bin) || parts.includes('..')) continue;
     archives[target] = { url, sha256, bin };
   }
   if (!Object.keys(archives).length) return null;
-  const version = agent.version ? ` ${agent.version}` : '';
-  const host = new URL(Object.values(archives)[0].url).host;
-  return { kind: 'download', label: `${agent.name || agent.id}${version} (from ${host})`, into: 'agent', archives };
+  const binary = agent.distribution.binary;
+  const label = targets => {
+    const version = binary[targets[0]].version || agent.version;
+    return `${agent.name || agent.id}${version ? ` ${version}` : ''} (from ${new URL(archives[targets[0]].url).host})`;
+  };
+  const step = { kind: 'download', label: label(Object.keys(archives)), into: 'agent', archives };
+  // A platform on another release (withArchiveFallbacks), or from another host, says so in its own label.
+  const byPlatform = {};
+  for (const [platform, targets] of Object.entries(BINARY_TARGETS)) {
+    const present = targets.filter(t => archives[t]);
+    if (present.length && label(present) !== step.label) byPlatform[platform] = { label: label(present) };
+  }
+  if (Object.keys(byPlatform).length) step.byPlatform = byPlatform;
+  return step;
 }
 
 /**
@@ -394,7 +449,7 @@ export async function hashMissingArchives(registry, installable = {}, { hash = h
     const pinned = installable[agent.id].sha256 || {};
     for (const binary of Object.values(agent.distribution?.binary || {})) {
       const url = binary.archive;
-      if (typeof url !== 'string' || !url.startsWith('https://') || binary.sha256 || archiveHashes.has(url)) continue;
+      if (typeof url !== 'string' || !url.startsWith('https://') || !isArchiveUrl(url) || binary.sha256 || archiveHashes.has(url)) continue;
       try {
         // One download per url, however many builds want it at once.
         if (!hashing.has(url)) hashing.set(url, hash(url).finally(() => hashing.delete(url)));
@@ -514,11 +569,12 @@ export async function resolveNodeRuntime(runtime, { fetchJsonImpl = fetchJson, f
 /**
  * client.config.json as the build should use it, with everything that moves on worked out from
  * the network: the tracked runtimes' newest releases, extra packages that follow their agent, and
- * the checksums of new archives (hashMissingArchives -- waited for up to hashDeadlineMs, and left
+ * the checksums of new archives (hashMissingArchives) and zips of bare program downloads
+ * (repackageBareDownloads) -- waited for up to hashDeadlineMs, and left
  * running past it). What cannot be worked out stays as configured.
  */
 export async function resolveInstalls(registry, config, { fetchJsonImpl = fetchJson, fetchTextImpl = fetchText, hash = hashArchive,
-                                                           log = () => {}, hashDeadlineMs = 3 * 60 * 1000 } = {}) {
+                                                           download = undefined, log = () => {}, hashDeadlineMs = 3 * 60 * 1000 } = {}) {
   const resolved = structuredClone(config);
   try {
     if (config.runtimes?.node) resolved.runtimes.node = await resolveNodeRuntime(config.runtimes.node, { fetchJsonImpl, fetchTextImpl });
@@ -533,7 +589,8 @@ export async function resolveInstalls(registry, config, { fetchJsonImpl = fetchJ
   }
   let timer;
   await Promise.race([
-    hashMissingArchives(registry, config.installable, { hash, log }),
+    Promise.all([hashMissingArchives(registry, config.installable, { hash, log }),
+                 repackageBareDownloads(registry, config.installable, { ...(download ? { download } : {}), log })]),
     new Promise(resolve => { timer = setTimeout(resolve, hashDeadlineMs); }),
   ]);
   clearTimeout(timer);
@@ -549,7 +606,9 @@ export function buildAgents(registry, overrides = {}, enabledAgents = undefined,
   const agents = [];
   const skipped = [];
   const notInstallable = [];   // listed in installable, but with nothing exact to install: worth a warning
-  for (const agent of registry) {
+  for (const listed of registry) {
+    // Installed and launched alike: a platform on a fallback release runs that release's program.
+    const agent = withArchiveFallbacks(listed, installable[listed.id]);
     const [command, args] = launchFor(agent);
     const { commandByPlatform, argsByPlatform } = launchByPlatform(agent);
     const install = installFor(agent, installable, runtimes);

@@ -117,6 +117,16 @@ release never makes an install drop out:
 - archives the registry gives no checksum for (Antigravity's): the server downloads each new url
   once and hashes it (cached in `ACP_ARCHIVE_HASH_CACHE`, default the temp folder). A hash pinned
   in `installable.<id>.sha256` still wins, and one that disagrees drops that target.
+- downloads that are not archives (a bare `.exe`, as Antigravity 1.5.32 ships for Windows) are
+  never offered as they are: clients unpack with `tar` and would fail. With
+  `installable.<id>.repackageBareDownloads`, the server downloads the program, checks it against the
+  registry's sha256 and serves it alone in a zip (`acp/repackage.js`,
+  `GET /api/v1/acp/archives/<program sha256>/<name>.zip`; files in `ACP_ARCHIVE_DIR`, default the temp
+  folder). The zip is byte-for-byte the same wherever it is made, so every instance offers the same
+  sha256; the manifest names it under the host the client asked (an `*.iseesystems.com` host over
+  HTTPS, else `ACP_PUBLIC_HOST`, else ai.iseesystems.com). Until the zip is ready,
+  `installable.<id>.fallbackArchives.<target>` (`version`, `archive`, `sha256`, `cmd`, `args`) puts that
+  platform on an earlier release that was an archive, install, command and arguments alike.
 
 What cannot be reached keeps the configured values (`version`/`archives`, `fallback`), which is also
 what offline builds (`--offline`, the client's bundled copy) use. An installable agent that still
