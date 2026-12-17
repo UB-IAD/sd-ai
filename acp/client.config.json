@@ -248,14 +248,14 @@
       "displayName": "GitHub Copilot Language Server"
     },
     "gemini": {
-      "signInText": "Google's subscription sign-in for Gemini CLI has been retired (Google now offers Antigravity for that). Use Vertex AI, or set GEMINI_API_KEY in your shell profile (aistudio.google.com/apikey), then press Reconnect.",
+      "signInText": "Google's subscription sign-in for Gemini CLI has been retired (Google now offers Antigravity for that). Use Vertex AI, or set GEMINI_API_KEY in your shell profile (aistudio.google.com/apikey).",
       "hideAuthMethods": [
         "oauth-personal"
       ],
       "minAgentVersion": "0.33.0-0"
     },
     "codex-acp": {
-      "signInText": "sign in with your ChatGPT account when Codex asks (or set OPENAI_API_KEY in your shell profile), then press Reconnect.",
+      "signInText": "sign in with your ChatGPT account when Codex asks (or set OPENAI_API_KEY in your shell profile).",
       "configDefaults": {
         "mode": [
           "agent"
@@ -263,7 +263,7 @@
       }
     },
     "github-copilot-cli": {
-      "signInText": "sign in with your GitHub account when Copilot asks (it needs a GitHub Copilot plan), then press Reconnect.",
+      "signInText": "sign in with your GitHub account when Copilot asks (it needs a GitHub Copilot plan).",
       "configDefaults": {
         "mode": [
           "https://agentclientprotocol.com/protocol/session-modes#autopilot",
@@ -272,7 +272,7 @@
       }
     },
     "antigravity-acp": {
-      "signInText": "sign in with your Google account (your Google AI subscription) when Antigravity asks, then press Reconnect.",
+      "signInText": "sign in with your Google account (your Google AI subscription) when Antigravity asks.",
       "preferredAuthMethod": "oauth-personal",
       "configDefaults": {
         "mode": [
@@ -281,19 +281,19 @@
       }
     },
     "cursor": {
-      "signInText": "open a terminal and run `cursor-agent login`, then press Reconnect."
+      "signInText": "open a terminal and run `cursor-agent login`."
     },
     "auggie": {
-      "signInText": "open a terminal and run `auggie login`, then press Reconnect."
+      "signInText": "open a terminal and run `auggie login`."
     },
     "opencode": {
-      "signInText": "open a terminal and run `opencode auth login`, then press Reconnect."
+      "signInText": "open a terminal and run `opencode auth login`."
     },
     "goose": {
-      "signInText": "open a terminal and run `goose configure` to choose a provider and sign in, then press Reconnect."
+      "signInText": "open a terminal and run `goose configure` to choose a provider and sign in."
     },
     "qwen-code": {
-      "signInText": "open a terminal, run `qwen` and sign in when it asks, then press Reconnect."
+      "signInText": "open a terminal, run `qwen` and sign in when it asks."
     }
   },
   "tools": {},
