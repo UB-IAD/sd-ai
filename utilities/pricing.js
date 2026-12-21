@@ -42,6 +42,13 @@ export const anthropic = {
     cacheReadInputTokens: 1.0,
     outputTokens: 50.00,
   },
+  'claude-opus-5-6': {
+    inputTokens: 4.00,
+    cacheCreation5mInputTokens: 5.00,
+    cacheCreation1hInputTokens: 8.00,
+    cacheReadInputTokens: 0.20, // 0.05x input, same as Opus 5.5
+    outputTokens: 20.00,
+  },
   'claude-opus-5-5': {
     inputTokens: 4.00,
     cacheCreation5mInputTokens: 5.00,
@@ -79,6 +86,14 @@ export const anthropic = {
     cacheCreation1hInputTokens: 10.00,
     cacheReadInputTokens: 0.50,
     outputTokens: 25.00,
+  },
+  'claude-sonnet-5-6': {
+    inputTokens: 2.00,
+    cacheCreation5mInputTokens: 2.50,
+    cacheCreation1hInputTokens: 4.00,
+    // 0.10 is 0.05x input, not the 0.1x Sonnet 5.5 uses — per the Sonnet 5.6 docs.
+    cacheReadInputTokens: 0.10,
+    outputTokens: 10.00,
   },
   'claude-sonnet-5-5': {
     inputTokens: 2.00,
@@ -158,6 +173,11 @@ export const gemini = {
     outputTokens: 15.00,
   },
   'gemini-4-hydrogen': {
+    inputTokens: 1.50,
+    cachedTokens: 0.075,
+    outputTokens: 7.50,
+  },
+  'gemini-helium': {
     inputTokens: 1.50,
     cachedTokens: 0.075,
     outputTokens: 7.50,
@@ -271,6 +291,20 @@ export const openai = {
   // GPT-6 family: Astra (flagship), Sol (6.1 supersedes 6), Luna. Same long-context
   // rule as gpt-5.5/5.6 — over 272K input tokens the WHOLE request bills at 2x input
   // and cache rates and 1.5x output.
+  // gpt-6.3-astra, gpt-6.2-sol and gpt-6.1-terra read cache at 0.05x input. Cache
+  // writes assumed 1.25x input like the rest of the GPT-6 family.
+  'gpt-6.3-astra': [
+    { maxInputTokens: 272000, inputTokens: 8.00, cachedTokens: 0.40, cacheWriteTokens: 10.00, outputTokens: 40.00 },
+    {                         inputTokens: 16.00, cachedTokens: 0.80, cacheWriteTokens: 20.00, outputTokens: 60.00 },
+  ],
+  'gpt-6.2-sol': [
+    { maxInputTokens: 272000, inputTokens: 2.00, cachedTokens: 0.10, cacheWriteTokens: 2.50, outputTokens: 10.00 },
+    {                         inputTokens: 4.00, cachedTokens: 0.20, cacheWriteTokens: 5.00, outputTokens: 15.00 },
+  ],
+  'gpt-6.1-terra': [
+    { maxInputTokens: 272000, inputTokens: 1.00, cachedTokens: 0.05, cacheWriteTokens: 1.25, outputTokens: 5.00 },
+    {                         inputTokens: 2.00, cachedTokens: 0.10, cacheWriteTokens: 2.50, outputTokens: 7.50 },
+  ],
   'gpt-6-astra': [
     { maxInputTokens: 272000, inputTokens: 10.00, cachedTokens: 1.00, cacheWriteTokens: 12.50, outputTokens: 50.00 },
     {                         inputTokens: 20.00, cachedTokens: 2.00, cacheWriteTokens: 25.00, outputTokens: 75.00 },

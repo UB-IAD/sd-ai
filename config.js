@@ -37,19 +37,19 @@ const config = {
     * listed deliberately.
     */
     "models": [
-        {label: "GPT-6 Astra", value: 'gpt-6-astra'},
-        {label: "GPT-6.1 Sol", value: 'gpt-6.1-sol'},
+        {label: "GPT-6.3 Astra", value: 'gpt-6.3-astra'},
+        {label: "GPT-6.2 Sol", value: 'gpt-6.2-sol'},
+        {label: "GPT-6.1 Terra", value: 'gpt-6.1-terra'},
         {label: "GPT-6 Luna", value: 'gpt-6-luna'},
         {label: "Gemini 4 Carbon", value: 'gemini-4-carbon'},
         {label: "Gemini 4 Argon", value: 'gemini-4-argon'},
         {label: "Gemini 4 Neon", value: 'gemini-4-neon'},
         {label: "Gemini 4 Hydrogen", value: 'gemini-4-hydrogen'},
-        {label: "Gemini 3.1-pro-preview", value: 'gemini-3.1-pro-preview'},
+        {label: "Gemini Helium", value: 'gemini-helium'},
         {label: "Gemini 3.8-flash", value: 'gemini-3.8-flash'},
         {label: "Claude Fable 5.2", value: 'claude-fable-5-2'},
-        {label: "Claude Fable 5.1", value: 'claude-fable-5-1'},
-        {label: "Claude Opus 5.5", value: 'claude-opus-5-5'},
-        {label: "Claude Sonnet 5.5", value: 'claude-sonnet-5-5'},
+        {label: "Claude Opus 5.6", value: 'claude-opus-5-6'},
+        {label: "Claude Sonnet 5.6", value: 'claude-sonnet-5-6'},
         {label: "Claude Haiku 5.5", value: 'claude-haiku-5-5'},
         {label: "Qwen4 Max", value: 'qwen/qwen4-max'},
         {label: "Qwen3.7 Plus", value: 'qwen/qwen3.7-plus'},
@@ -59,7 +59,7 @@ const config = {
         /*{label: "Deepseek v4 Pro (API)", value: 'deepseek-v4-pro'},
         {label: "Deepseek v4 Flash (API)", value: 'deepseek-v4-flash'},*/
         {label: "Kimi K3.1 Pro", value: 'moonshotai/kimi-k3.1-pro'},
-        {label: "GLM 5.3", value: 'z-ai/glm-5.3'},
+        {label: "GLM 5.4", value: 'z-ai/glm-5.4'},
     ],
 
     /*
@@ -93,7 +93,7 @@ const config = {
     "nativeAgentProviders": {
         anthropic: {
             displayName: 'Claude',
-            model: 'claude-sonnet-5-5',
+            model: 'claude-sonnet-5-6',
             summaryModel: 'claude-haiku-5-5'
         },
         google: {
@@ -140,8 +140,8 @@ const config = {
         },
         zai: {
             displayName: 'GLM',
-            model: 'z-ai/glm-5.3',
-            summaryModel: 'z-ai/glm-5.3'
+            model: 'z-ai/glm-5.4',
+            summaryModel: 'z-ai/glm-5.4'
         }
     },
     /*
@@ -186,10 +186,10 @@ const config = {
             anthropic: [
                 { id: 'standard', label: 'Standard',
                   description: 'Balanced quality and cost. Recommended for most work.',
-                  model: 'claude-sonnet-5-5' },
+                  model: 'claude-sonnet-5-6' },
                 { id: 'high', label: 'High',
                   description: 'A more capable model with deeper reasoning.',
-                  model: 'claude-opus-5-5', effort: 'high' },
+                  model: 'claude-opus-5-6', effort: 'high' },
                 // No effort on standard or maximum: use each model's own default depth.
                 { id: 'maximum', label: 'Maximum',
                   description: 'The most capable model available. Use it for the hardest problems.',

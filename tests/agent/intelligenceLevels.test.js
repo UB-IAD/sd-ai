@@ -38,7 +38,7 @@ const MAXIMUM_MODEL = config.agentIntelligence.providers.anthropic
   .find((l) => l.id === 'maximum').model;
 
 const LEGACY = {
-  anthropicModel: 'claude-sonnet-5-5',
+  anthropicModel: 'claude-sonnet-5-6',
   anthropicThinking: { type: 'adaptive' },
   geminiModel: 'gemini-4-hydrogen',
   geminiToolBuildNormal: 'gemini-4-hydrogen low',
@@ -232,7 +232,7 @@ describe('intelligence ladder — config shape guards', () => {
 
   it('never exposes a model cheaper than the default rung', () => {
     // "Users shouldn't be able to specify haiku": no rung may undercut the floor.
-    const cheapestByProvider = { anthropic: 'claude-sonnet-5-5' };
+    const cheapestByProvider = { anthropic: 'claude-sonnet-5-6' };
     for (const [provider, floor] of Object.entries(cheapestByProvider)) {
       const models = getLadder(provider).map(l => l.model);
       expect(models[0]).toBe(floor);
@@ -585,7 +585,7 @@ describe('intelligence ladder — changing level mid-conversation', () => {
     orc.setIntelligence('maximum');
     await orc.startConversationAnthropicManual('second');
 
-    expect(create.mock.calls[0][0].model).toBe('claude-sonnet-5-5');
+    expect(create.mock.calls[0][0].model).toBe('claude-sonnet-5-6');
     expect(create.mock.calls[1][0].model).toBe(MAXIMUM_MODEL);
   });
 
@@ -614,7 +614,7 @@ describe('intelligence ladder — changing level mid-conversation', () => {
     expect(create.mock.calls.length).toBeGreaterThan(1);
     const models = create.mock.calls.map(([req]) => req.model);
     expect(new Set(models).size).toBe(1);
-    expect(models[0]).toBe('claude-sonnet-5-5');
+    expect(models[0]).toBe('claude-sonnet-5-6');
 
     // ...and the change is not lost — it applies to the next turn.
     await orc.startConversationAnthropicManual('again');
