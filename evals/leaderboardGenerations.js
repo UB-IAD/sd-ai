@@ -19,8 +19,11 @@
  * `agent` holds the persona-driven agent evaluations: categories graded on what an agent does
  * across a working session — the model it builds, the files it reads, the tools it runs and, for
  * conversations, every turn — rather than on one engine call.
+ *
+ * `abm` holds the individual-based evaluations (mode `abm`): agent-based models an application
+ * builds and runs itself, graded on the runs it answers through the protocol's `/run`.
  */
-export const LEADERBOARD_MODES = ['cld', 'sfd', 'discussion', 'agent'];
+export const LEADERBOARD_MODES = ['cld', 'sfd', 'discussion', 'agent', 'abm'];
 
 /**
  * What a row with no `generation` belongs to. Every result predating generations was
@@ -43,6 +46,11 @@ export const LEADERBOARD_GENERATIONS = [
         id: 'v2',
         label: 'v2',
         description: 'Latest evals run on the engines plus the Merlin agent, with per-test cost recorded.',
+    },
+    {
+        id: 'abm1',
+        label: 'abm v1',
+        description: 'The first individual-based evals: agent-based models built and run by the application under test, graded on their runs.',
     },
 ];
 

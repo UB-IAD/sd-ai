@@ -1,7 +1,7 @@
 import { jest } from '@jest/globals';
 import { simTest } from './simTest.js';
 import { setReader } from '../../evals/utilities/judge.js';
-import { CATEGORIES, NULL_AGENTS, schemaReading, nullResponse } from '../../evals/floors/nullAgents.js';
+import { FLOORED_CATEGORIES as CATEGORIES, NULL_AGENTS, schemaReading, nullResponse } from '../../evals/floors/nullAgents.js';
 import { HELD_OUT_SUFFIX } from '../../evals/utilities/heldOut.js';
 import fs from 'fs';
 import { closedFieldViolations } from './closedFieldCheck.js';

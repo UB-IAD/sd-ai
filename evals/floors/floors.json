@@ -406,5 +406,73 @@
    "total": 61,
    "share": 0
   }
+ },
+ "abmTranslation": {
+  "silent": {
+   "passed": 0,
+   "total": 10,
+   "share": 0
+  },
+  "yes": {
+   "passed": 0,
+   "total": 10,
+   "share": 0
+  },
+  "no": {
+   "passed": 0,
+   "total": 10,
+   "share": 0
+  }
+ },
+ "abmFormulation": {
+  "silent": {
+   "passed": 0,
+   "total": 20,
+   "share": 0
+  },
+  "yes": {
+   "passed": 0,
+   "total": 20,
+   "share": 0
+  },
+  "no": {
+   "passed": 0,
+   "total": 20,
+   "share": 0
+  }
+ },
+ "abmErrorFixing": {
+  "silent": {
+   "passed": 0,
+   "total": 11,
+   "share": 0
+  },
+  "yes": {
+   "passed": 0,
+   "total": 11,
+   "share": 0
+  },
+  "no": {
+   "passed": 0,
+   "total": 11,
+   "share": 0
+  }
+ },
+ "abmFromSFD": {
+  "silent": {
+   "passed": 0,
+   "total": 8,
+   "share": 0
+  },
+  "yes": {
+   "passed": 0,
+   "total": 8,
+   "share": 0
+  },
+  "no": {
+   "passed": 0,
+   "total": 8,
+   "share": 0
+  }
  }
 }

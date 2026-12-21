@@ -7,6 +7,8 @@ import {
   loadCategoryTests,
   buildTestEntry,
   loadTestsForEngine,
+  startingFormatFor,
+  notApplicableTests,
   createEngineBackoff,
   unknownFilterNames,
   isTestLevelError,
@@ -307,6 +309,30 @@ describe('Run Helpers', () => {
 
       const groups = new Set(result.map(e => e.group));
       expect(groups).toEqual(new Set(['groupA', 'groupB', 'groupC', 'groupD']));
+    });
+  });
+
+  describe('starting formats', () => {
+    const withStart = { name: 'fix', additionalParameters: { startingModels: { python: [{ path: 'models/model.py', content: '' }], r: [{ path: 'models/model.R', content: '' }] } } };
+    const pythonOnly = { name: 'fixPy', additionalParameters: { startingModels: { python: [{ path: 'models/model.py', content: '' }] } } };
+    const plain = { name: 'build' };
+    const allTests = { abmErrorFixing: { errorFixing: [withStart, pythonOnly] }, abmTranslation: { translation: [plain] } };
+
+    test('a test with no starting model applies to every app', () => {
+      expect(startingFormatFor(plain, {})).toBeUndefined();
+    });
+
+    test('the format sent is the first of the config\'s formats the test has', () => {
+      expect(startingFormatFor(withStart, { startingFormats: ['r', 'python'] })).toBe('r');
+      expect(startingFormatFor(pythonOnly, { startingFormats: ['r', 'python'] })).toBe('python');
+    });
+
+    test('a test in none of the config\'s formats is left out of its run, and named', () => {
+      const config = { startingFormats: ['r'] };
+      expect(startingFormatFor(pythonOnly, config)).toBeNull();
+      expect(loadTestsForEngine(allTests, config, 'app').map((e) => e.testParams.name).sort()).toEqual(['build', 'fix']);
+      expect(notApplicableTests(allTests, config)).toEqual(['abmErrorFixing / errorFixing / fixPy']);
+      expect(notApplicableTests(allTests, {})).toEqual(['abmErrorFixing / errorFixing / fix', 'abmErrorFixing / errorFixing / fixPy']);
     });
   });
 

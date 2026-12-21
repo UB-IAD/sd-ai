@@ -78,7 +78,8 @@ export function validateUserScript(userScript) {
  * @param {boolean} options.correctEmptyModel Send MODEL_NOT_WRITTEN_CORRECTION once if the run ends
  *   with an empty model
  * @returns {Promise<{model: Object, explanation: string, toolLog: Array<Object>|undefined,
- *   transcript: Array<Object>|undefined, snapshots: Array<Object>|undefined, about: Object|undefined}>}
+ *   transcript: Array<Object>|undefined, snapshots: Array<Object>|undefined, about: Object|undefined,
+ *   files: Array<Object>|undefined, interface: Object|undefined}>}
  *   `toolLog` is undefined when the app never reported tool calls; `transcript` and `snapshots`
  *   only exist for conversations.
  */
@@ -91,6 +92,10 @@ export async function runConversation(send, options) {
     let lastModel = null;
     let toolLog;
     let about;
+    // Individual-based modes: the model's own files and the names it binds, as the last turn that
+    // reported them left them.
+    let files;
+    let modelInterface;
     const replies = [];
     const transcript = [];
     const snapshots = [];
@@ -106,6 +111,8 @@ export async function runConversation(send, options) {
             for (const call of result.toolCalls) toolLog.push({ ...call, turn: turnNumber });
         }
         if (result?.about) about = result.about;
+        if (Array.isArray(result?.files)) files = result.files;
+        if (result?.interface) modelInterface = result.interface;
         replies.push(reply);
         transcript.push({ role: 'agent', turn: turnNumber, text: reply });
         snapshots.push({ turn: turnNumber, model: structuredClone(lastModel) });
@@ -146,7 +153,9 @@ export async function runConversation(send, options) {
         toolLog,
         transcript: conversation ? transcript : undefined,
         snapshots: conversation ? snapshots : undefined,
-        about
+        about,
+        files,
+        interface: modelInterface
     };
 }
 
@@ -165,6 +174,8 @@ export function toGeneratedResponse(result) {
         output: { textContent: result.explanation },
         ...(result.toolLog ? { toolLog: result.toolLog } : {}),
         ...(result.transcript ? { transcript: result.transcript, snapshots: result.snapshots } : {}),
-        ...(result.about ? { about: result.about } : {})
+        ...(result.about ? { about: result.about } : {}),
+        ...(result.files ? { files: result.files } : {}),
+        ...(result.interface ? { interface: result.interface } : {})
     };
 }

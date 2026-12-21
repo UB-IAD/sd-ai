@@ -23,6 +23,14 @@ const startFakeApp = async function(behaviour) {
             const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
             const body = JSON.parse(raw);
             if (req.url === '/end') { sessions.delete(body.session); return send(200, {}); }
+            if (req.url === '/run') {
+                // The smallest agent-based model: counters each counting up by step. 'sloppy' ignores the parameters.
+                const p = behaviour === 'sloppy' ? { counters: 5, step: 1 } : { counters: 5, step: 1, ...body.parameters };
+                const points = Math.round(body.stopTime / body.reportInterval) + 1;
+                const total = Array.from({ length: points }, (_, i) => p.counters * p.step * i * body.reportInterval);
+                const individuals = Array.from({ length: p.counters }, (_, id) => ({ id, count: p.step * body.stopTime }));
+                return send(200, { outputs: { total_count: total }, ...(body.individuals ? { individuals } : {}) });
+            }
             let session = sessions.get(body.session);
             if (!session) {
                 if (!body.setup && behaviour !== 'sloppy') return send(400, { error: 'Unknown session and no setup' });
@@ -38,14 +46,15 @@ const startFakeApp = async function(behaviour) {
                 if (session.mode === 'sfd-discuss') model.variables.pop();
             }
             const extras = behaviour === 'sloppy' ? {} : { cost: { total: 0, calls: 0, unpricedCalls: 0, byModel: {} }, about: { app: 'Fake', version: '0', model: 'none' } };
-            send(200, { reply: 'A reinforcing loop.', model, toolCalls: [], ...extras });
+            const abm = session.mode === 'abm' ? { model: { variables: [] }, interface: { parameters: ['counters', 'step'], outputs: ['total_count'], individualStates: ['count'] } } : {};
+            send(200, { reply: 'A reinforcing loop.', model, toolCalls: [], ...extras, ...abm });
         });
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     return { url: `http://127.0.0.1:${server.address().port}`, stop: () => { server.closeAllConnections(); server.close(); } };
 };
 
-const options = (python) => ({ parameters: { assistant: 'x' }, turnTimeoutMs: 5000, python, log: () => {} });
+const options = (python) => ({ parameters: { assistant: 'x' }, turnTimeoutMs: 5000, python, log: () => {}, abm: false });
 
 describe('the conformance check', () => {
     let good;
@@ -77,6 +86,12 @@ describe('the conformance check', () => {
         expect(problems.join('\n')).not.toMatch(/cost|about/);
         expect(warnings.join('\n')).toMatch(/no "cost"/);
         expect(warnings.join('\n')).toMatch(/no "about"/);
+    });
+
+    test('with --abm, an app that builds and runs the model conforms; one that ignores the run\'s parameters fails', async () => {
+        expect((await runConformance(good.url, { ...options(null), abm: true })).problems).toEqual([]);
+        const { problems } = await runConformance(sloppy.url, { ...options(null), abm: true });
+        expect(problems).toEqual(expect.arrayContaining([expect.stringMatching(/abm: \/run takes the parameters/)]));
     });
 
     test('an app that is not there fails, rather than throwing', async () => {

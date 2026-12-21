@@ -242,6 +242,47 @@ contributor needs.
   ladder has Sonnet 5.5 (`standard`), Opus 5.5 (`high`) and Fable 5.2 (`maximum`), so there is no
   way to run the agent itself on Haiku. `toolModels` sets the engine tools' models separately
 
+# Individual-Based Model Evals
+Four categories test applications that build **agent-based models** (`mode: "abm"`; `des` is
+reserved for discrete-event models later) on their own `abm` leaderboard: `abmTranslation`
+(build from a complete specification), `abmFormulation` (the rules that are easy to get wrong;
+hard groups state them only by what they mean), `abmErrorFixing` (find a planted error against the
+specification, leave a correct model alone) and `abmFromSFD` (the individual-level version of a
+stock-and-flow model; the hard group needs Erlang-distributed stays for `DELAY3`).
+
+## The application runs its own model
+- the harness never reads or runs a candidate model, so any language, library or engine qualifies.
+  Prompts name what the model must expose (parameters, outputs over time, per-individual states)
+  and never a tool
+- after the conversation and before `/end`, the harness asks the app for runs through `POST /run`
+  (seed, stop time, report interval, parameter values; see `protocol/SPEC.md`). Each category
+  exports `runPlan(expectations)`; `utilities/individualModels/runPlan.js` makes the calls and
+  records the answers as `response.runs`, so grading and regrading read recorded numbers only
+- the app reports in each turn's `interface` which of the prompt's names the model binds, and may
+  return the model's own `files` for the record (never graded)
+- `abmErrorFixing` starts from a model in a format: `setup.files`, one variant per format
+  (`python`, `r`) in `categories/abmData/starting/`. A config's `startingFormats` lists the formats
+  its app opens; a test with none of them is left out of that config's run and score (the run says
+  which), not failed
+- a vendor's experiment file lives with the vendor and is run with
+  `npm run evals -- -e <absolute path>`; `experiments/abmExample.json` is the generic shape
+
+## Grading
+- `utilities/individualModels/grade.js`, shared by the four categories: the interface binds every
+  name; runs succeed; a seed reproduces its run; parameters take effect; runs vary where the
+  reference does; the individuals add up to the aggregate outputs; and every checked statistic
+  (mean over seeds of a final value, peak, time of peak, value at a time, or mean) is within a band
+  of the reference
+- references are the harness's own, in plain Python (`utilities/individualModels/reference/`), run
+  for 100 seeds at every setting into `categories/abmData/keys.json`; for `abmFromSFD` the key is
+  the stock-and-flow model simulated at a fine step (`sfdKeys.json`). Rebuild both after changing
+  a reference, a mechanic or an SFD: `node evals/categories/abmData/buildKeys.js` (about a minute)
+- every formulation trap and planted bug has a reference variant (or starting model) that the
+  category's unit test runs through the grader and requires to fail; clean variants must pass. The
+  error-fixing tests run every starting model in every format (needs python3 and Rscript with
+  jsonlite), under `SDAI_SIM_TESTS=on`
+- frozen in `tests/evals/abmFreeze.test.js` (2026-12-16), before any held-out material was run
+
 # Simulation
 - every simulation, by graders and by the agent's own `run_model` and analysis tools, goes through
   `evals/utilities/simulator/PySDSimulator.js`, which works around PySD gaps without changing PySD:

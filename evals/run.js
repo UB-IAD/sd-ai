@@ -29,6 +29,8 @@ import {
   loadCategoryTests,
   unknownFilterNames,
   loadTestsForEngine,
+  startingFormatFor,
+  notApplicableTests,
   createEngineBackoff,
   isTestLevelError,
   isDeclaredTestFailure,
@@ -37,7 +39,8 @@ import {
   costRow,
 } from "./runHelpers.js";
 import { runConversation, toGeneratedResponse, isConversation } from "./conversation.js";
-import { openSession } from "./protocol/client.js";
+import { openSession, isIndividualBasedMode } from "./protocol/client.js";
+import { executeRunPlan } from "./utilities/individualModels/runPlan.js";
 import { withCostAccounting } from "../utilities/costAccounting.js";
 import { startApp, relaunchIfExited as relaunchApp } from "./protocol/launch.js";
 import { startCostListener, addCosts } from "./protocol/costListener.js";
@@ -125,6 +128,8 @@ if (isContinuing) {
 
 // Groups and tests an experiment's category filters name that do not exist: they select nothing.
 const unknownFilterWarnings = new Set();
+// Per engine config, the tests it was not given because its app opens none of their starting formats.
+const notApplicable = {};
 
 // goal of tests is to create a pretty flat denormaized structure
 // but all keyed on engine name so that we can easily rate limit by engine
@@ -144,6 +149,8 @@ const tests = Object.fromEntries(
           )
         );
 
+        const skipped = notApplicableTests(allTests, engineConfig);
+        if (skipped.length > 0) notApplicable[engineConfigName] = skipped;
         return [engineConfigName, loadTestsForEngine(allTests, engineConfig, engineConfigName)];
       })
   ))
@@ -217,6 +224,11 @@ console.log("Sequential: " + (experiment.sequential || "false"));
 console.log("Verbose: " + experiment.verbose);
 console.log(`On error: retry up to ${MAX_GENERATION_RETRIES}x, then score the test as a failure (refusals, invalid model output) or stop the config and keep progress for resume (anything else). An app error with "scope": "test" scores the test as a failure at once`);
 console.log();
+for (const [configName, skipped] of Object.entries(notApplicable)) {
+  console.log(chalk.yellow(`Not applicable to ${configName} (no starting model in a format its startingFormats names), left out of its scores: ${skipped.length} test(s)`));
+  for (const name of skipped) console.log(chalk.yellow(`  ${name}`));
+  console.log();
+}
 if (unknownFilterWarnings.size > 0) {
   console.log(chalk.yellow(`Warning: the experiment's category filters name ${unknownFilterWarnings.size} group(s) or test(s) that do not exist, and select nothing:`));
   for (const unknown of unknownFilterWarnings) console.log(chalk.yellow(`  ${unknown}`));
@@ -434,7 +446,7 @@ const TURN_TIMEOUT_MS = 60 * 60 * 1000;
 async function generateThroughApp(test, additionalParameters) {
   // `turns` and `userScript` drive the conversation and never reach the app: the scripted user's
   // fact bank is what the agent is meant to draw out.
-  const { turns, userScript, ...parameters } = additionalParameters;
+  const { turns, userScript, startingModels, ...parameters } = additionalParameters;
   // Each upload gets the id the process check for "read an uploaded document" looks for in a read's
   // arguments (evals/utilities/toolLog.js readUpload). sd-ai names its uploads this way already;
   // another app's read of the file by its own path or file name counts too.
@@ -447,6 +459,12 @@ async function generateThroughApp(test, additionalParameters) {
     parameters,
     userPresent: isConversation(turns, userScript),
   };
+  // A starting model in the app's own format (individual-based tests): the variant for the first
+  // format the config names that the test has.
+  if (startingModels) {
+    const format = startingFormatFor(test.testParams, test.engineConfig);
+    setup.files = startingModels[format].map((f) => ({ ...f, format }));
+  }
 
   const accounting = { totalCost: 0, calls: 0, unpricedCalls: 0, byModel: {} };
   const charge = (cost) => {
@@ -509,6 +527,13 @@ async function generateThroughApp(test, additionalParameters) {
         correctEmptyModel: test.engineConfig.correctEmptyModel === true && !String(parameters.mode ?? "").endsWith("-discuss"),
       });
       const response = toGeneratedResponse(result);
+      // Individual-based modes: the harness never runs the model itself. It asks the app for the
+      // runs the category's grader needs, before the session ends, and records the answers, so
+      // grading (and any regrade) reads recorded numbers only.
+      if (isIndividualBasedMode(parameters.mode)) {
+        const { runPlan } = await import(`./categories/${test.category}.js`);
+        response.runs = await executeRunPlan(session, runPlan(test.testParams["expectations"]));
+      }
       // The files this test attached, as the app was given them: a read naming one counts as
       // reading the upload (evals/utilities/toolLog.js readUpload).
       if (Array.isArray(parameters.attachments)) response.attachments = parameters.attachments;
@@ -651,11 +676,16 @@ const runSingleTest = async (
     // parameters (see generationCache). Only the first such test reserves rate-limit budget and
     // calls the engine; siblings await its result. The get/create/set below runs with no await in
     // between, so two concurrent siblings can never both miss and double-generate.
+    // Individual-based modes record the app's runs with the generation, and which runs depends on
+    // the category's run plan over this test's expectations, so those join the key there.
     const generationKey = JSON.stringify([
       test.engineConfigName,
       test.testParams["prompt"],
       test.testParams["currentModel"],
       additionalParameters,
+      ...(isIndividualBasedMode(additionalParameters.mode)
+        ? [test.category, test.testParams["expectations"]]
+        : []),
     ]);
 
     // Attempt loop. Retries live here rather than in a recursive call with shared state:

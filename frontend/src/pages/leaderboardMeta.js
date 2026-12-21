@@ -14,6 +14,25 @@
  */
 
 export const leaderboardConfig = {
+  abm: {
+    blurb:
+      'Agent-based models: building one from a specification, formulating the rules that are easy to get wrong, fixing a planted error, and turning a stock-and-flow model into the individuals it aggregates.',
+    title: 'Agent-Based Models',
+    description:
+      'Each column measures one thing an application has to get right when it builds an agent-based model. The application builds the model in whatever language or engine it uses and runs it itself; tests grade the runs it answers, over many seeds and parameter settings, against reference models.',
+    categoryNotes: {
+      abmTranslation:
+        'Building a working agent-based model from a complete specification: every individual represented, every rule as stated, the named parameters and outputs exposed, and runs that reproduce from their seed and behave like a reference model.',
+      abmFormulation:
+        'Getting right the rules that are easy to formulate wrongly: rates turned into per-period probabilities, synchronous or one-at-a-time updating, which cells are neighbors, exposure that accumulates, holdings that cannot go negative, when newborns join. The hard groups state each rule only by what it means.',
+      abmErrorFixing:
+        'Checking an existing agent-based model against its specification, fixing the one planted error that keeps it running but changes its behavior, and leaving a correct model alone.',
+      abmFromSFD:
+        'Turning a stock-and-flow model into its individual-level version, whose average behavior at a large population reproduces the stock-and-flow model; the hard group\'s models contain a third-order delay, which individuals must reproduce as an Erlang-distributed stay.',
+    },
+    note:
+      'A row is one application with its assistant. Every column mixes dev tests with held-out tests written after the grader was frozen. Error-fixing tests start from a model in a given format; one an application cannot open is left out of its score.',
+  },
   cld: {
     blurb:
       'Turning plain English into causal loop diagrams: link and loop translation, extending a diagram that already exists, instruction conformance, and causal reasoning about real-world systems.',
@@ -147,4 +166,4 @@ export const leaderboardConfig = {
 };
 
 /** The order the boards are presented in, everywhere. */
-export const LEADERBOARD_ORDER = ['sfd', 'cld', 'discussion', 'agent'];
+export const LEADERBOARD_ORDER = ['sfd', 'cld', 'discussion', 'agent', 'abm'];

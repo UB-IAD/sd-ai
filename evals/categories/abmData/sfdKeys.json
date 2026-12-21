@@ -1,0 +1,134 @@
+{
+ "bass": {
+  "base": {
+   "adopters:at2": {
+    "value": 74.764982614109
+   },
+   "adopters:at4": {
+    "value": 290.311984582416
+   },
+   "adopters:at6": {
+    "value": 759.7399198022921
+   },
+   "adopters:at10": {
+    "value": 1756.919986184864
+   }
+  },
+  "word_of_mouth": {
+   "adopters:at2": {
+    "value": 106.09831852669438
+   },
+   "adopters:at4": {
+    "value": 570.3411320941798
+   },
+   "adopters:at6": {
+    "value": 1431.7250548132115
+   },
+   "adopters:at10": {
+    "value": 1979.8941386123854
+   }
+  }
+ },
+ "sir": {
+  "base": {
+   "susceptible:final": {
+    "value": 243.13020948990712
+   },
+   "infected:peak": {
+    "value": 445.9483273681528
+   },
+   "infected:peakTime": {
+    "value": 14
+   },
+   "recovered:at10": {
+    "value": 324.10194616218195
+   }
+  },
+  "infectious": {
+   "susceptible:final": {
+    "value": 93.7158254676065
+   },
+   "infected:peak": {
+    "value": 655.2296290796336
+   },
+   "infected:peakTime": {
+    "value": 10
+   },
+   "recovered:at10": {
+    "value": 733.7161350815361
+   }
+  }
+ },
+ "pipeline": {
+  "base": {
+   "finished:at4": {
+    "value": 17.27190355511424
+   },
+   "finished:at8": {
+    "value": 107.65631591550057
+   },
+   "finished:at12": {
+    "value": 246.4603393473993
+   },
+   "finished:final": {
+    "value": 560.2580981460698
+   },
+   "in_treatment:at4": {
+    "value": 142.7280964448857
+   },
+   "in_treatment:final": {
+    "value": 239.7419018539301
+   }
+  },
+  "longer": {
+   "finished:at4": {
+    "value": 7.265475273810306
+   },
+   "finished:at8": {
+    "value": 58.92351087409973
+   },
+   "finished:at12": {
+    "value": 161.57630122899468
+   },
+   "finished:final": {
+    "value": 445.8292188164893
+   },
+   "in_treatment:at4": {
+    "value": 152.73452472618962
+   },
+   "in_treatment:final": {
+    "value": 354.1707811835114
+   }
+  }
+ },
+ "sir_delay3": {
+  "base": {
+   "susceptible:final": {
+    "value": 241.43319069343883
+   },
+   "infected:peak": {
+    "value": 640.0093429081207
+   },
+   "infected:peakTime": {
+    "value": 12
+   },
+   "recovered:at10": {
+    "value": 369.5962822929015
+   }
+  },
+  "infectious": {
+   "susceptible:final": {
+    "value": 94.29371813737947
+   },
+   "infected:peak": {
+    "value": 922.2706757049781
+   },
+   "infected:peakTime": {
+    "value": 9
+   },
+   "recovered:at10": {
+    "value": 835.1493461691581
+   }
+  }
+ }
+}

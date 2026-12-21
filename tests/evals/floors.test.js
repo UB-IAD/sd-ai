@@ -4,7 +4,7 @@ import path from 'path';
 import { jest } from '@jest/globals';
 import { z } from 'zod';
 import { setReader } from '../../evals/utilities/judge.js';
-import { CATEGORIES, NULL_AGENTS, schemaReading, nullResponse } from '../../evals/floors/nullAgents.js';
+import { FLOORED_CATEGORIES as CATEGORIES, NULL_AGENTS, schemaReading, nullResponse } from '../../evals/floors/nullAgents.js';
 import { floorOf } from '../../evals/floors/computeFloors.js';
 import { CATEGORY_ROLES } from '../../evals/utilities/categoryRoles.js';
 
@@ -28,9 +28,9 @@ describe('null-agent floors', () => {
         expect(nullResponse('yes', t).model).toEqual(t.currentModel);
     });
 
-    test('every new agent category, and only those, has a role; ten are regression guards', () => {
+    test('every new agent and individual-based category, and only those, has a role; twelve are regression guards', () => {
         expect(Object.keys(CATEGORY_ROLES).sort()).toEqual([...CATEGORIES].sort());
-        expect(Object.entries(CATEGORY_ROLES).filter(([, r]) => r.kind === 'regression guard').map(([n]) => n).sort()).toEqual(['causalSources', 'cldInterpretation', 'equilibrium', 'extremeConditions', 'formulationCritique', 'guidedCorrection', 'mece', 'modelToCLD', 'sensitivityInterpretation', 'unitConsistency']);
+        expect(Object.entries(CATEGORY_ROLES).filter(([, r]) => r.kind === 'regression guard').map(([n]) => n).sort()).toEqual(['abmErrorFixing', 'abmTranslation', 'causalSources', 'cldInterpretation', 'equilibrium', 'extremeConditions', 'formulationCritique', 'guidedCorrection', 'mece', 'modelToCLD', 'sensitivityInterpretation', 'unitConsistency']);
     });
 
     test('every new agent category has its floors computed, and every methodology states them', async () => {

@@ -1,0 +1,24 @@
+{
+    "sequential": true,
+    "verbose": true,
+    "engineConfigs": {
+        "your-app-abm": {
+            "engine": "your-app",
+            "url": "http://127.0.0.1:7777",
+            "turnTimeoutMs": 1800000,
+            "startingFormats": ["python", "r"],
+            "additionalParameters": {
+                "mode": "abm"
+            },
+            "limits": {
+                "requestsPerMinute": 10
+            }
+        }
+    },
+    "categories": {
+        "abmTranslation": true,
+        "abmFormulation": true,
+        "abmErrorFixing": true,
+        "abmFromSFD": true
+    }
+}

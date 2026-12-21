@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { CATEGORIES } from '../../evals/floors/nullAgents.js';
+import { FLOORED_CATEGORIES as CATEGORIES } from '../../evals/floors/nullAgents.js';
 import { HELD_OUT_SUFFIX, isHeldOutScenario, laterBatch } from '../../evals/utilities/heldOut.js';
 import { pickHard, HARD_PICK } from '../../evals/categories/guidedCorrectionData/hardShared.js';
 import { scenarios } from '../../evals/utilities/scenarios/library.js';
@@ -14,7 +14,8 @@ describe('held-out split', () => {
             const held = g.endsWith(HELD_OUT_SUFFIX);
             for (const t of tests) expect([g, t.name, t.heldOut]).toEqual([g, t.name, held]);
             // A test about a library scenario is held out exactly when the scenario is.
-            for (const t of tests) if (t.expectations?.scenario) expect([g, t.name, isHeldOutScenario(t.expectations.scenario)]).toEqual([g, t.name, held]);
+            // (individual-based categories carry a scenario object of their own, not a library id)
+            for (const t of tests) if (typeof t.expectations?.scenario === 'string') expect([g, t.name, isHeldOutScenario(t.expectations.scenario)]).toEqual([g, t.name, held]);
         }
     }, 600000);
 

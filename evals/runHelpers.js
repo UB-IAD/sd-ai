@@ -79,9 +79,33 @@ function buildTestEntry(test, engineConfig, engineConfigName, categoryName, grou
 function loadTestsForEngine(allTests, engineConfig, engineConfigName) {
   return Object.entries(allTests).flatMap(([categoryName, groups]) => {
     return Object.entries(groups).flatMap(([groupName, tests]) => {
-      return tests.map((test) => buildTestEntry(test, engineConfig, engineConfigName, categoryName, groupName));
+      return tests
+        .filter((test) => startingFormatFor(test, engineConfig) !== null)
+        .map((test) => buildTestEntry(test, engineConfig, engineConfigName, categoryName, groupName));
     });
   });
+}
+
+// A test that starts from a model in the app's own format (`additionalParameters.startingModels`,
+// keyed by format) applies to an app only when the config's `startingFormats` names one of them.
+// Returns the format to send, the first of the config's formats the test has; undefined when the
+// test needs no starting files; null when it does and the app opens none of its formats (the test
+// does not apply to this app: it is left out, not failed).
+function startingFormatFor(test, engineConfig) {
+  const variants = test?.additionalParameters?.startingModels;
+  if (!variants) return undefined;
+  const formats = Array.isArray(engineConfig.startingFormats) ? engineConfig.startingFormats : [];
+  return formats.find((f) => Array.isArray(variants[f])) ?? null;
+}
+
+// The tests left out of an engine config because it opens none of their starting formats, as
+// `category / group / test` strings, so a run can say what its scores do not cover.
+function notApplicableTests(allTests, engineConfig) {
+  return Object.entries(allTests).flatMap(([categoryName, groups]) =>
+    Object.entries(groups).flatMap(([groupName, tests]) =>
+      tests.filter((test) => startingFormatFor(test, engineConfig) === null).map((test) => `${categoryName} / ${groupName} / ${test.name}`)
+    )
+  );
 }
 
 // Backoff, scoped per engine config. A retrying test's siblings are pointed at the same
@@ -214,6 +238,8 @@ export {
   unknownFilterNames,
   buildTestEntry,
   loadTestsForEngine,
+  startingFormatFor,
+  notApplicableTests,
   createEngineBackoff,
   isTestLevelError,
   isDeclaredTestFailure,

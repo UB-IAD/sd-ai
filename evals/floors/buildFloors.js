@@ -7,13 +7,13 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { setReader } from '../utilities/judge.js';
-import { CATEGORIES, NULL_AGENTS, schemaReading } from './nullAgents.js';
+import { FLOORED_CATEGORIES, NULL_AGENTS, schemaReading } from './nullAgents.js';
 import { floorOf } from './computeFloors.js';
 
 const only = process.argv.slice(2);
 const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'floors.json');
 const out = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-for (const name of CATEGORIES.filter((c) => !only.length || only.includes(c))) {
+for (const name of FLOORED_CATEGORIES.filter((c) => !only.length || only.includes(c))) {
     const category = await import(`../categories/${name}.js`);
     out[name] = {};
     try {

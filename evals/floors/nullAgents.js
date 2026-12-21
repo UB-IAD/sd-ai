@@ -25,6 +25,16 @@ export const CATEGORIES = [
     'analysisSetup', 'transferability', 'aggregationCritique', 'calibration', 'policyAnalysisMethods', 'causalSources'
 ];
 
+/**
+ * The individual-based categories (mode `abm`): graded through the runs the app does, so their null
+ * agents, which answer no runs, fail every test. They have roles, floors, contract checks and a
+ * freeze of their own (tests/evals/abmFreeze.test.js), apart from the Phase 1 freeze of CATEGORIES.
+ */
+export const ABM_CATEGORIES = ['abmTranslation', 'abmFormulation', 'abmErrorFixing', 'abmFromSFD'];
+
+/** Every category with a role and floors: the agent categories and the individual-based ones. */
+export const FLOORED_CATEGORIES = [...CATEGORIES, ...ABM_CATEGORIES];
+
 /** How many items an affirmed list of numbered items gets: enough to cover any list a judge is shown. */
 const LIST_LENGTH = 30;
 

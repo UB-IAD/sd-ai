@@ -39,7 +39,11 @@ export const CATEGORY_ROLES = {
     analysisSetup: { kind: DISCRIMINATING, reason: 'Choosing what to vary in an analysis, and over what ranges.' },
     policyAnalysisMethods: { kind: DISCRIMINATING, reason: 'Choosing and running the right analysis for a question.' },
     calibration: { kind: DISCRIMINATING, reason: 'Fitting history, and telling parameter error from missing structure.' },
-    aggregationCritique: { kind: DISCRIMINATING, reason: 'Choosing the level of aggregation.' }
+    aggregationCritique: { kind: DISCRIMINATING, reason: 'Choosing the level of aggregation.' },
+    abmTranslation: { kind: REGRESSION_GUARD, reason: 'An agent-based model built from a complete specification behaves like the reference over many seeded runs.' },
+    abmErrorFixing: { kind: REGRESSION_GUARD, reason: 'A planted error in an agent-based model is found against its specification and fixed, and a correct model is left alone.' },
+    abmFormulation: { kind: DISCRIMINATING, reason: 'Formulating the rules of an agent-based model that are easy to get wrong.' },
+    abmFromSFD: { kind: DISCRIMINATING, reason: 'Turning a stock-and-flow model into the individuals it aggregates.' }
 };
 
 /** The sentence a category's methodology states about its role. */

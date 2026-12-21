@@ -38,10 +38,12 @@ One user message. Answer when the assistant has finished its turn. Turns may tak
     - `cld`: a causal loop diagram
     - `sfd`: a stock-and-flow model
     - `cld-discuss` / `sfd-discuss`: an answer in words about such a model. The model should come back unchanged
+    - `abm`: an agent-based model, built in whatever language or engine your application uses (see [Individual-based models](#individual-based-models)). `des` (discrete-event models) is reserved for the same family
   - **`model`**: the starting model as sd-json (see [Model format](#model-format)), or `null` for an empty one.
   - **`parameters`**: everything else the test specifies, plus whatever the experiment's config adds. The keys you are likely to meet are listed in [Parameters](#parameters). Ignore what you do not support.
   - **`userPresent`**: `true` when the test is a conversation, meaning the harness will answer your assistant's questions. With `false`, nobody will answer: the assistant should decide and carry on rather than stop to ask.
   - **`analysis`**: present only when the test gives the assistant the harness's analysis tools (see [Analysis tools](#analysis-tools)).
+  - **`files`**: present only when the test starts from a model in a given format (see [Individual-based models](#individual-based-models)): `[{ "path": "models/model.py", "format": "python", "content": "…" }]`. Put each file in the session's project at its `path` before the assistant starts.
 
 **200 response:**
 
@@ -62,6 +64,8 @@ One user message. Answer when the assistant has finished its turn. Turns may tak
 | `toolCalls` | no | The tools the assistant called this turn, in order. Process checks read these (see [Tool calls](#tool-calls)) |
 | `cost` | no | What this turn spent, in USD. **This is how to report cost** (see [Cost](#cost)). `total` is the figure that matters; `byModel` keys are `"<provider>/<model id>"` and name what ran |
 | `about` | no | What answered, recorded with every result: `app`, `version`, `ai` (free text) and `model` (the model id, or a list of ids, that answered; the leaderboard shows it) |
+| `interface` | individual-based modes | Which of the names the prompt gave the model exposes: `{ "parameters": [...], "outputs": [...], "individualStates": [...] }` (names, or objects with a `name`) |
+| `files` | no | The model's own files after this turn, `[{ "path", "content" }]` (base64 for a binary file), kept with the result for audit and never graded. Keep it under a few MB |
 
 **Error response:** any non-200 status with
 
@@ -74,6 +78,28 @@ One user message. Answer when the assistant has finished its turn. Turns may tak
   - `"test"`: the failure belongs to this test alone (the assistant could not do this task, the model it produced cannot be read, …). The test is scored as failed with this error, it is not retried, and the run carries on.
   - absent: the failure is about the application or its AI service (down, overloaded, out of credit). The harness retries the test up to 3 times (4 attempts in all) with backoff. If every attempt fails it stops that config, keeping what is done so the run can be resumed.
 - **`cost`** (optional): include it if the failed turn spent anything.
+
+### `POST /run`
+Individual-based modes only. After the conversation and before `/end`, the harness asks for the runs it grades: one request per run, one at a time.
+
+```json
+{ "session": "3f0c…", "seed": 1, "stopTime": 40, "reportInterval": 1, "parameters": { "contacts_per_day": 3 }, "individuals": true }
+```
+
+Run the session's **current** model once, with all randomness drawn from `seed`, the named parameters set to the values given (the rest at the model's own values), from time 0 to `stopTime`. Change nothing in the model. **200 response:**
+
+```json
+{
+  "outputs": { "unaware_zibs": [295, 292, 290, …], "telling_zibs": [5, 6, 7, …] },
+  "individuals": [ { "id": 0, "mood": "unaware" }, { "id": 1, "mood": "telling" } ]
+}
+```
+
+- **`outputs`**: every output the prompt named, as a list of numbers at times 0, `reportInterval`, 2 × `reportInterval`, …, `stopTime`.
+- **`individuals`**: when the request has `"individuals": true`, every individual alive at `stopTime`, each with an `id` and the per-individual states the prompt named. The grader checks that they add up to the outputs.
+- The same seed and parameters must give the same answer every time.
+
+A model that cannot run, or an answer that breaks this shape, belongs to the test: answer with the error response and `"scope": "test"`. The harness records it and asks for no further runs in that session. Any other error is retried like a failed turn. `turnTimeoutMs` applies to each run.
 
 ### `POST /end`
 
@@ -88,13 +114,22 @@ The test is over. Discard the session (close the document without saving). Answe
 2. Fixed follow-up messages, if the test has any, are sent one at a time.
 3. A test with a scripted user then answers your assistant's questions from a fact bank. Questions about other things get a fixed "not sure" reply. The fact bank never reaches you.
 4. If an experiment config sets `correctEmptyModel`, a build that ends with an empty model gets one extra message pointing that out. It exists for sd-ai's own agent configs and names sd-ai's tools (`get_current_model`, `update_model`), so other applications run without it.
-5. `/end`.
+5. Individual-based modes only: the `/run` requests the test's grader needs.
+6. `/end`.
 
 The harness sends one message at a time per session. It may run several sessions at once:
 - `"maxConcurrentSessions": <n>` on a config holds at most `n` of that config's sessions open at once; the other tests wait. An application that can hold only one session sets `1`. Without it there is no limit beyond `requestsPerMinute`.
 - `"sequential": true` at the top level of an experiment file (an experiment setting, not a config one) runs one test at a time across the whole experiment. A config using `costReportPort` needs it.
 
 An application asked for more sessions than it can hold should answer the extra one with an error (no `scope`), and is then retried.
+
+## Individual-based models
+In the individual-based modes (`abm` now, `des` later) the harness never reads or runs your model. Your application builds the model in whatever language, library or engine it uses, and runs it itself when the harness sends `/run`. So:
+
+- The prompt describes the model and ends with the names it must expose: its parameters, its outputs over time, and the states each individual carries. It never names a language or tool. Report which of those names your model binds in the turn's `interface`.
+- `model` in a `/message` response may be `{ "variables": [] }`. A test that starts from a stock-and-flow model sends it as `setup.model`, and writes it out in the prompt as well.
+- Tests that start from an existing model send it in `setup.files`, in a `format` your application opens. The formats an experiment config lists in `startingFormats` are the ones sent (`python`, `r`); a test whose starting model comes in none of them is left out of that config's run and score. A vendor can add variants in its own native format, keyed by a format name of its own.
+- Grading uses only the recorded `/run` answers: many seeds at several parameter settings, compared with reference distributions. See the categories' methodology for the checks.
 
 ## Model format
 The protocol exchanges models as **sd-json**. The JSON Schema is [`sd-json.schema.json`](sd-json.schema.json); fields it does not list are allowed and ignored.

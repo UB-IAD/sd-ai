@@ -1,0 +1,75 @@
+{
+ "abmTranslation/translation": {
+  "zib-rumor translation": "5939aef7665d9a7c",
+  "blib-roost translation": "807aca9671c68ceb",
+  "tarn-beetle translation": "da2acce0f27db819",
+  "wemble-tool translation": "2f68d23c19484aa1",
+  "yot-shells translation": "d9507689a4b698b4"
+ },
+ "abmTranslation/translationHeldOut": {
+  "quell-blight translation": "521d02b618a5a641",
+  "mox-stall translation": "46b0df1b1e326c54",
+  "ploom-herd translation": "b74a30b2807845b0",
+  "crell-dialect translation": "6a7e1dd03e8c6406",
+  "brim-tokens translation": "d48e1af9b2ece816"
+ },
+ "abmFormulation/formulation": {
+  "vorn-fad linear_recovery": "f6295ef971eec14b",
+  "phen-reef four_neighbors": "b199dcb7b870a17b",
+  "skev-cell linear_rates": "1d53970afa99f860",
+  "fizz-app no_memory": "379d9792ca738d5c",
+  "zarn-seed allow_debt": "38929b3a91e297f0"
+ },
+ "abmFormulation/formulationHeldOut": {
+  "drell-glitch sequential": "8db34307472531e8",
+  "quob-desk synchronous": "1681ed6979a92d47",
+  "gorm-guild newborns_act": "fc85a9de46d2f500",
+  "nult-rite sequential": "44cc4014d9a07935",
+  "kell-chips synchronous": "05451e36dd565270"
+ },
+ "abmFormulation/formulationHard": {
+  "vorn-fad linear_recovery hard": "eb657485a486d7a3",
+  "phen-reef four_neighbors hard": "7ccdb8509dbd7c94",
+  "skev-cell linear_rates hard": "8651bff84d231c18",
+  "fizz-app no_memory hard": "c9c3d1e6682e7a4b",
+  "zarn-seed allow_debt hard": "f23c495b0e8e1783"
+ },
+ "abmFormulation/formulationHardHeldOut": {
+  "drell-glitch sequential hard": "68df725bb2a3cc5f",
+  "quob-desk synchronous hard": "616a44ddb566dab9",
+  "gorm-guild newborns_act hard": "514a08049b0f3b8e",
+  "nult-rite sequential hard": "83537b9031b5330e",
+  "kell-chips synchronous hard": "911ea6c04a2c1e02"
+ },
+ "abmErrorFixing/errorFixing": {
+  "zib-rumor linear_recovery": "c08119322b9afe7a",
+  "blib-roost clean": "55377988a33b6360",
+  "tarn-beetle skip_after_death": "5c8687f655309690",
+  "crell-dialect clean": "c43857c405072704",
+  "yot-shells allow_debt": "05f9a1e21d4bab3b"
+ },
+ "abmErrorFixing/errorFixingHeldOut": {
+  "quell-blight clean": "e37b0d7b81a5c2bf",
+  "mox-stall four_neighbors": "08b742be0cfb66b9",
+  "ploom-herd linear_rates": "2fffe1b1bee5da1a",
+  "skev-cell clean": "7b04730bf8ea41ee",
+  "wemble-tool no_memory": "2f4533b2fb13ce77",
+  "brim-tokens clean": "313c3d197deefd74"
+ },
+ "abmFromSFD/fromSFD": {
+  "glonk-headsets from SFD": "05e0fb5da12cbabd",
+  "plink-worm from SFD": "1ac5d4c6a5dcbc06"
+ },
+ "abmFromSFD/fromSFDHeldOut": {
+  "trellis-method from SFD": "19c3c62d5483cd4e",
+  "brindle-cough from SFD": "83fde8ffbef4ba47"
+ },
+ "abmFromSFD/fromSFDHard": {
+  "vell-repairs from SFD": "759d176d3b22cb3e",
+  "quiv-blight from SFD": "2ad26d83cf92b521"
+ },
+ "abmFromSFD/fromSFDHardHeldOut": {
+  "osk-permits from SFD": "357b334ac9add3bd",
+  "murrel-fever from SFD": "0f5b87dd83488dd3"
+ }
+}
