@@ -50,6 +50,9 @@ export const LEADERBOARD_GENERATIONS = [
     {
         id: 'abm1',
         label: 'abm v1',
+        // Only the abm board. Without this it would be the newest generation for every
+        // board, and run-leaderboard.sh would publish cld/sfd/discussion results into it.
+        modes: ['abm'],
         description: 'The first individual-based evals: agent-based models built and run by the application under test, graded on their runs.',
     },
 ];
