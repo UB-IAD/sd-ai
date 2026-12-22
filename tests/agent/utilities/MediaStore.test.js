@@ -116,6 +116,24 @@ describe('MediaStore', () => {
       expect(store.exists(metas[metas.length - 1].mediaId)).toBe(true);
     });
 
+    it('keeps insertion order when images land in the same millisecond', () => {
+      const realNow = Date.now;
+      const frozen = realNow();
+      Date.now = () => frozen;
+      try {
+        const metas = [];
+        for (let i = 0; i < config.mediaMaxItemsPerSession + 3; i++) {
+          metas.push(store.put(Buffer.concat([PNG_1x1, Buffer.from([i, i >> 8])]),
+            { name: `f${i}.png`, mimeType: 'image/png' }));
+        }
+
+        expect(store.list().map(meta => meta.mediaId))
+          .toEqual(metas.slice(3).map(meta => meta.mediaId));
+      } finally {
+        Date.now = realNow;
+      }
+    });
+
     it('reports a pruned handle as missing with an actionable message', () => {
       const meta = store.put(PNG_1x1, { name: 'gone.png', mimeType: 'image/png' });
       store.remove(meta.mediaId);

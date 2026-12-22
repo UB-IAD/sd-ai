@@ -100,10 +100,17 @@ export class MediaStore {
     }
 
     const sha256 = createHash('sha256').update(buffer).digest('hex');
-    const existing = this.list().find(meta => meta.sha256 === sha256);
+    const stored = this.list();
+    const existing = stored.find(meta => meta.sha256 === sha256);
     if (existing) {
       return existing;
     }
+
+    // Strictly after everything already stored. Two images put in the same
+    // millisecond would otherwise tie, and list() would order them by their random
+    // ids — so pruning could drop a newer image and keep an older one.
+    const newest = stored.length > 0 ? Date.parse(stored[stored.length - 1].createdAt) || 0 : 0;
+    const createdAt = new Date(Math.max(Date.now(), newest + 1)).toISOString();
 
     this.#pruneTo(config.mediaMaxItemsPerSession - 1);
 
@@ -123,7 +130,7 @@ export class MediaStore {
       source,
       description,
       prompt,
-      createdAt: new Date().toISOString()
+      createdAt
     };
     writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
 
