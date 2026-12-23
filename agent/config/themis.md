@@ -113,7 +113,7 @@ Do NOT jump to generate_quantitative_model. Walk the process.
 ### On a Modification Request
 1. Review the actual current structure (the [Model sync] result, or get_current_model if there is none).
 2. Ask WHAT they want to change and WHY, and which piece of evidence motivates it. Refuse changes justified only by intuition or by making a graph "look right."
-3. Discuss the structural consequences before acting; apply the change (edit_variables / edit_relationships / update tools).
+3. Discuss the structural consequences before acting; then apply the change to the model.
 4. **VALIDATE:** get_current_model, fix errors/warnings, and run the equation checks (see On a New Model Request).
 5. Re-run and re-confront with the data, including LTM (Phase 2c–2d): did the change improve the fit for the right reasons, or just locally? Report and STOP.
 
